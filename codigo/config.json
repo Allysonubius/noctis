@@ -1,0 +1,69 @@
+{
+  "Janela": "ProjectRED-Win64-Shipping.exe",
+  "Area": "-1,-25,1920,1049",
+  "Admin": true,
+  "Escalas": true,
+  "OcultarNaCaptura": true,
+  "LigarAoAbrir": false,
+  "AoFalhar": [
+    "fluxo|Suporte"
+  ],
+  "Intervalo": 50,
+  "Precisao": 80,
+  "Timeout": 1500,
+  "DuracaoTecla": 30,
+  "AtrasoTecla": 20,
+  "AtrasoClique": 40,
+  "HkToggle": "F9",
+  "HkRodar": "F8",
+  "HkConfig": "F10",
+  "TeclaBase": "1",
+  "EsperaBase": 0,
+  "Fluxos": [
+    {
+      "Nome": "Morte",
+      "Habilitado": true,
+      "Gatilho": "reviver.png",
+      "Negar": false,
+      "Cooldown": 0,
+      "Confirmar": 0,
+      "Passos": [
+        "clicar|caixao.png|6000",
+        "clicar|recuperar.png|3000",
+        "clicar|confirmar.png|3000"
+      ],
+      "Olhar": 0
+    },
+    {
+      "Nome": "Mapa",
+      "Habilitado": true,
+      "Gatilho": "bandeira.png",
+      "Negar": false,
+      "Cooldown": 0,
+      "Confirmar": 0,
+      "Passos": [
+        "clicaropc|bandeira.png",
+        "fluxo|Suporte"
+      ],
+      "Olhar": 0
+    },
+    {
+      "Nome": "Suporte",
+      "Habilitado": true,
+      "Gatilho": "suporte_ativo.png",
+      "Negar": true,
+      "Cooldown": 0,
+      "Confirmar": 0,
+      "Passos": [
+        "base|0",
+        "clicar|menu.png|20000",
+        "clicar|suporte.png|3000",
+        "clicar|cinco.png|3000",
+        "rodizio|mapa_vale.png,mapa_habitacoes.png,mapa_pedreira.png@tp/1|3000",
+        "clicar|executar.png|3000",
+        "esperarimg|suporte_ativo.png|5000"
+      ],
+      "Olhar": 0
+    }
+  ]
+}

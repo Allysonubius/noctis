@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.exe
+erro.log
+codigo/estado.json
+codigo/img/antigas/
+*.invalido
