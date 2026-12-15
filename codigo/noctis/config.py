@@ -67,6 +67,8 @@ class Configuracao:
     TeclaBase: str = "1"         # tecla que leva à base (usada pelo passo "base")
     EsperaBase: int = 0          # espera na base depois de apertar a tecla, antes de trocar de mapa (ms)
     ImagemBase: str = "base.png"  # árvore que só aparece na base (zona segura); vazio = não confere
+    ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
+    BossSegundos: int = 240      # quando o ícone aparece, não teleporta por esse tempo (0 = desligado)
     Versao: int = 0              # versão dos dados (ver atualizar_config)
     Fluxos: list = field(default_factory=list)
 
@@ -74,6 +76,11 @@ class Configuracao:
         d = asdict(self)
         with open(ARQ_CONFIG, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=2)
+
+
+
+def fluxo_boss():
+    return Fluxo("Boss", True, "incursao.png", False, 5000, 0, ["boss|incursao.png|3000"])
 
 
 def fluxos_padrao():
@@ -122,7 +129,7 @@ def preparar_dados():
     _copiar_faltantes(PADRAO)
 
 
-VERSAO_DADOS = 2
+VERSAO_DADOS = 3
 
 
 def atualizar_config(c):
@@ -130,11 +137,16 @@ def atualizar_config(c):
     Elas deixaram de ser necessárias: a árvore confirma a chegada na base e o menu é clicado assim que aparece."""
     if c.Versao >= VERSAO_DADOS:
         return False
-    if c.EsperaBase == 15000:            # o padrão antigo; um valor escolhido por você é mantido
-        c.EsperaBase = 0
-    for f in c.Fluxos:
-        f.Cooldown = 0
-        f.Passos = ["clicar|menu.png|10000" if s == "clicar|menu.png" else s for s in f.Passos]
+    if c.Versao < 2:
+        if c.EsperaBase == 15000:        # o padrão antigo; um valor escolhido por você é mantido
+            c.EsperaBase = 0
+        for f in c.Fluxos:
+            f.Cooldown = 0
+            f.Passos = ["clicar|menu.png|10000" if s == "clicar|menu.png" else s for s in f.Passos]
+    if c.Versao < 3 and not any(f.Nome.lower() == "boss" for f in c.Fluxos):
+        # a Incursão vem antes da fuga, mas depois da Morte se ela for a primeira
+        primeiro_e_morte = bool(c.Fluxos) and c.Fluxos[0].Nome.lower() == "morte"
+        c.Fluxos.insert(1 if primeiro_e_morte else 0, fluxo_boss())
     c.Versao = VERSAO_DADOS
     return True
 

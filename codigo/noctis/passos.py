@@ -3,7 +3,7 @@ import os
 
 from . import nativo as N
 
-TIPOS_IMAGEM = ("clicar", "clicaropc", "esperarimg")
+TIPOS_IMAGEM = ("clicar", "clicaropc", "esperarimg", "boss")
 
 
 def ler_passo(s):
@@ -32,7 +32,7 @@ def descrever_passo(s):
     return {"clicar": f"clicar em {rotulo(valor)}", "clicaropc": f"clicar em {rotulo(valor)}",
             "esperarimg": f"confirmar {rotulo(valor)}", "rodizio": "trocar de mapa",
             "fluxo": f"fluxo {valor}", "base": "ir para a base", "tecla": f"apertar {valor}",
-            "esperar": "esperar", "lapides": "conferir/recolher lápides"}.get(tipo, s)
+            "esperar": "esperar", "boss": "ir para o boss", "lapides": "conferir/recolher lápides"}.get(tipo, s)
 
 
 def ler_rodizio(valor):

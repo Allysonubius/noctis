@@ -27,13 +27,15 @@ PARA_QUE = {
     "confirmar": "botão Confirmar (fim da recuperação)",
     "bandeira": "bandeirinha vermelha no mapa: alguém perto, foge (1 + troca)",
     "base": "árvore que só aparece na base: zona segura, ignora gente no mapa e não aperta a tecla da base de novo",
+    "boss": "ícone do horário de boss: quando aparece, não teleporta pelo tempo definido em Ajustes",
+    "incursao": "botão da Incursão: quando aparece, clica para ir ao boss",
     "menu": "botão ≡ do menu: recorte o ícone INTEIRO, não só uma barrinha",
     "suporte": "opção \"Modo de Suporte\" dentro do menu",
     "cinco": "botão 5 dentro do Modo de Suporte",
     "executar": "botão Executar (ativa o suporte no mapa escolhido)",
     "suporte_ativo": "faixa \"Modo de Suporte em Andamento\": se sumir, reativa no mesmo mapa",
 }
-VERBO = {"clicar": "clicar", "clicaropc": "clicar (opcional)", "esperarimg": "conferir"}
+VERBO = {"clicar": "clicar", "clicaropc": "clicar (opcional)", "esperarimg": "conferir", "boss": "ir ao boss:"}
 
 
 def para_que(nome, tipo=""):
@@ -55,6 +57,7 @@ AJUDA_PASSO = ("tecla|1   (Space, Enter, F5, Numpad1...)\n"
                "contar|tp   (conta um teleporte)\n"
                "rodizio|a.png,b.png,c.png@tp/1   (clica na imagem da vez;\n"
                "      troca a cada teleporte)\n"
+               "boss|incursao.png|3000   (clica e começa a pausa do boss)\n"
                "clicarxy|100,200")
 
 
@@ -511,6 +514,8 @@ class App(Telas):
                         out.append((nome, f"{i + 1}. mapa {j + 1}/{len(imgs)}: {rotulo(im)}{marca}", im, tipo, i, j))
         if self.cfg.ImagemBase:
             out.append(("Zona segura", "está na base", self.cfg.ImagemBase, "base", -1, 0))
+        if self.cfg.ImagemBoss:
+            out.append(("Horário de boss", "não teleporta", self.cfg.ImagemBoss, "boss", -1, 0))
         return out
 
     def _atualizar_imagens(self):
@@ -806,7 +811,7 @@ class App(Telas):
         c.LigarAoAbrir = self.v_ligar.get()
         limites = {"Intervalo": (10, 5000), "Precisao": (30, 100), "Timeout": (100, 120_000),
                    "DuracaoTecla": (1, 1000), "AtrasoTecla": (0, 2000), "AtrasoClique": (0, 2000),
-                   "EsperaBase": (0, 120_000)}
+                   "EsperaBase": (0, 120_000), "BossSegundos": (0, 3600)}
         for k, v in self.v_num.items():
             a, b = limites[k]
             setattr(c, k, max(a, min(b, _inteiro(v.get(), getattr(c, k)))))

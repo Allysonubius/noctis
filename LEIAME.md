@@ -1,7 +1,7 @@
 # Noctis
 
-Vigia a tela do jogo por reconhecimento de imagem e executa fluxos (Morte, Mapa e Suporte).
-É a antiga ferramenta "Bandeira" com outro nome, tela nova e código organizado. As regras são as mesmas, mais a da zona segura.
+Vigia a tela do jogo por reconhecimento de imagem e executa fluxos (Morte, Boss, Mapa e Suporte).
+É a antiga ferramenta "Bandeira" com outro nome, tela nova e código organizado. As regras são as mesmas, mais as da zona segura e do horário de boss.
 
 ## Usar
 
@@ -47,7 +47,12 @@ Regras fixas, que valem com qualquer configuração:
    - gente no mapa é ignorada, então ele não fica apertando a tecla da base;
    - o suporte continua sendo conferido e é reativado se sair;
    - ao fugir, ele aperta a tecla uma vez, espera a árvore aparecer (até 20 s) e segue o fluxo. Se já estiver lá, não aperta.
-7. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
+7. Horário de boss: quando o ícone (`boss.png`) aparece, nada teleporta por 4 min (Ajustes). Ele não foge de gente no mapa
+   nem vai à base por erro. A Morte e a reativação do suporte no mesmo mapa continuam. O tempo conta da primeira aparição
+   e só vale de novo se o ícone ficar 1 min fora da tela.
+8. Incursão (fluxo Boss): quando o botão (`incursao.png`) aparece, clica nele para ir ao boss, até 3 vezes se não pegar.
+   Durante a pausa do boss, o suporte não é reativado, porque isso levaria o personagem de volta ao mapa. Depois, volta ao normal.
+9. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
 
 ## Passos
 
@@ -63,6 +68,7 @@ Formato `tipo|valor|tempo em ms`. O tempo é opcional.
 | `fluxo\|Suporte` | roda outro fluxo |
 | `base\|0` | vai à base, espera chegar e conta o teleporte |
 | `rodizio\|a.png,b.png@tp/1` | clica no mapa da vez |
+| `boss\|incursao.png` | clica para ir ao boss e começa a pausa |
 | `clicarxy\|640,360` | clica numa posição do jogo |
 
 ## Dados
