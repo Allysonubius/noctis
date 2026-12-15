@@ -4,7 +4,8 @@
 2) sem a imagem da base, os dois motores fazem as mesmas ações, na mesma ordem;
 3) com a imagem da base, vale a regra da zona segura;
 4) com o suporte ativo, nenhum fluxo de erro começa;
-5) no horário de boss, nada teleporta; a Incursão leva ao boss.
+5) no horário de boss, nada teleporta; a Incursão leva ao boss;
+6) a árvore verde (zona segura) e a dourada (hostil) não se confundem.
 
 Uso: py testes\\test_regras.py
 """
@@ -21,6 +22,7 @@ sys.path.insert(0, CODIGO)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+import cv2
 import numpy as np
 
 import noctis
@@ -109,6 +111,7 @@ def simular(mod, cenario, segundos=60):
         if viagem and rel.t >= viagem[0]:
             viagem.clear()
             tela.add("base.png")
+            tela.discard("hostil.png")
             tela.update(MENUS - falha)
             tela.difference_update(JANELAS)
 
@@ -149,6 +152,11 @@ def simular(mod, cenario, segundos=60):
         def jogo_em_foco(self): return 1
         def area_busca(self, h): return 0, 0, 10, 10
         def imagens_lapide(self): return ["caixao.png"]
+
+        def zona(self, quadro, x, y):
+            agora()
+            return "" if not cenario.get("base") else "segura" if "base.png" in tela else "hostil" if "hostil.png" in tela else ""
+
         def _boas(self, nomes): return nomes
 
         def _clique(self, x, y):
@@ -408,6 +416,69 @@ def incursao():
     print("  ok  morreu no boss: a Morte recupera")
 
 
+# ------------------------------------------------------------------ zona hostil
+
+def cores_das_arvores():
+    """Com as imagens de verdade: a árvore encontrada é classificada pela cor, no tamanho normal, menor e escurecida."""
+    def motor_parado(hostil="hostil.png"):
+        class Parado(motor.Motor):
+            def _laco(self): pass
+        m = Parado(config.Configuracao(ImagemHostil=hostil))
+        m.busca = visao.Buscador(os.path.join(CODIGO, "img"))
+        return m
+
+    for arq, esperado in (("base.png", "segura"), ("hostil.png", "hostil")):
+        arvore = visao.ler_imagem(os.path.join(CODIGO, "img", arq))
+        for escala, brilho in ((1, 1), (0.9, 1), (1.1, 1), (1, 0.8)):
+            img = cv2.resize(arvore, None, fx=escala, fy=escala, interpolation=cv2.INTER_AREA if escala < 1 else cv2.INTER_LINEAR)
+            quadro = np.full((500, 900, 3), 25, np.uint8)
+            quadro[200:200 + img.shape[0], 600:600 + img.shape[1]] = (img * brilho).astype(np.uint8)
+            z = motor_parado().zona(quadro, 100, 50)
+            assert z == esperado or (escala != 1 and z == ""), (arq, escala, brilho, z)
+        quadro = np.full((500, 900, 3), 25, np.uint8)
+        quadro[200:200 + arvore.shape[0], 600:600 + arvore.shape[1]] = arvore
+        so_verde = motor_parado(hostil="").zona(quadro, 0, 0)
+        assert so_verde == ("segura" if arq == "base.png" else ""), (arq, so_verde)
+    assert motor_parado().zona(np.full((500, 900, 3), 25, np.uint8), 0, 0) == ""
+    print("  ok  verde = segura, dourada = hostil, sem confundir")
+
+
+def zona_hostil():
+    c = {"base": "base.png", "boss": "boss.png", "viagem": 6}
+    ativo = MENUS | {"suporte_ativo.png"}
+    troca_de_mapa = ["clique menu.png", "clique suporte.png", "clique cinco.png", "clique mapa_vale.png", "clique executar.png"]
+
+    # boss + árvore dourada + gente: foge, espera a base e troca de mapa
+    r = simular(motor, {**c, "tela": ativo | {"hostil.png", "boss.png"}, "agenda": {10: ({"bandeira.png"}, ())}})
+    a = so_acoes(r)
+    assert a == ["clique bandeira.png", "tecla 1", *troca_de_mapa], a
+    t = {x: i for i, x in r if not x.startswith("log ")}
+    assert t["tecla 1"] < 12 and t["clique menu.png"] - t["tecla 1"] >= 6, t
+    print("  ok  boss + árvore dourada + gente: foge normalmente")
+
+    # boss sem árvore nenhuma (onde o boss nasce): fica
+    a = so_acoes(simular(motor, {**c, "tela": ativo | {"boss.png"}, "agenda": {10: ({"bandeira.png"}, ())}}))
+    assert a == [], a
+    print("  ok  boss sem árvore dourada: não teleporta")
+
+    # boss + dourada, sem gente: não há motivo para teleportar
+    a = so_acoes(simular(motor, {**c, "tela": ativo | {"hostil.png", "boss.png"}}))
+    assert a == [], a
+    print("  ok  boss + árvore dourada, sem gente: continua no mapa")
+
+    # clicou na Incursão: durante a viagem a dourada ainda aparece, mas ele não cancela a ida
+    r = simular(motor, {**c, "incursao": True, "tela": ativo | {"hostil.png"},
+                        "agenda": {10: ({"incursao.png"}, ()), 14: ({"bandeira.png"}, ()), 25: ((), {"hostil.png", "bandeira.png"})}}, 120)
+    assert so_acoes(r) == ["clique incursao.png"], so_acoes(r)
+    print("  ok  a caminho do boss: a árvore dourada não cancela a viagem")
+
+    # não chegou ao boss (a dourada continua): volta ao normal depois da viagem, sem esperar 4 min
+    r = simular(motor, {**c, "incursao": True, "tela": ativo | {"hostil.png"}, "agenda": {10: ({"incursao.png"}, ())}}, 120)
+    a, t = so_acoes(r), next((i for i, x in r if x == "clique menu.png"), 999)
+    assert a == ["clique incursao.png", *troca_de_mapa] and t < 60, (a, t)
+    print("  ok  não chegou ao boss: reativa o suporte sem esperar 4 min")
+
+
 if __name__ == "__main__":
     print(f"Código: {comparar_codigo()} regras idênticas ao original")
     print("Cenários:")
@@ -420,4 +491,7 @@ if __name__ == "__main__":
     horario_de_boss()
     print("Incursão:")
     incursao()
+    print("Zona hostil:")
+    cores_das_arvores()
+    zona_hostil()
     print("OK: regras conferidas")

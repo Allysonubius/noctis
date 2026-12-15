@@ -43,6 +43,16 @@ def avaliar_imagem(img):
     return None
 
 
+
+def tom(img):
+    """Cor predominante das partes claras, sem depender do brilho: proporção de azul, verde e vermelho."""
+    claras = img[img.max(axis=2) > 90]
+    if len(claras) < 10:
+        claras = img.reshape(-1, 3)
+    media = claras.astype(np.float64).mean(axis=0)
+    return media / max(1.0, media.sum())
+
+
 class Buscador:
     """Correlação normalizada (TM_CCOEFF_NORMED): tolera fundo mudando, brilho e escala."""
 

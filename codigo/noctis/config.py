@@ -66,7 +66,8 @@ class Configuracao:
     HkConfig: str = "F10"
     TeclaBase: str = "1"         # tecla que leva à base (usada pelo passo "base")
     EsperaBase: int = 0          # espera na base depois de apertar a tecla, antes de trocar de mapa (ms)
-    ImagemBase: str = "base.png"  # árvore que só aparece na base (zona segura); vazio = não confere
+    ImagemBase: str = "base.png"  # árvore verde: base, zona segura; vazio = não confere
+    ImagemHostil: str = "hostil.png"  # mesma árvore, dourada: mapa hostil
     ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
     BossSegundos: int = 240      # quando o ícone aparece, não teleporta por esse tempo (0 = desligado)
     Versao: int = 0              # versão dos dados (ver atualizar_config)

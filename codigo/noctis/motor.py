@@ -4,11 +4,13 @@ import os
 import threading
 import time
 
+import numpy as np
+
 from . import nativo as N
 from .config import ARQ_ESTADO, PASTA, PASTA_IMG
 from .passos import (TIPOS_IMAGEM, alvo_rodizio, descrever_passo, ler_passo, ler_rodizio, montar_passo, rotulo,
                      validar_passo)
-from .visao import Buscador, Resultado, salvar_png
+from .visao import Buscador, Resultado, salvar_png, tom
 
 AUSENTE_MS = 5_000      # a faixa do suporte precisa faltar por 5 s, com o botão de menu na tela, para contar como "saiu"
 SEM_MENU_MS = 30_000    # sem o botão de menu (carregando, janela aberta), só conta como "saiu" depois de 30 s
@@ -21,6 +23,9 @@ CHEGAR_BASE_MS = 20_000  # depois de apertar a tecla da base, espera até isso a
 
 BOSS_OLHAR_MS = 1_000    # confere o ícone do boss 1x por segundo
 BOSS_SUMIU_MS = 60_000   # só conta como um novo boss se o ícone ficou fora da tela por 1 min
+
+BOSS_VIAGEM_MS = 30_000  # depois de clicar na Incursão, tempo de viagem em que a árvore do mapa ainda pode aparecer
+TOM_MAX = 0.12           # diferença máxima de cor para reconhecer a árvore da zona
 
 
 def agora_ms():
@@ -43,7 +48,9 @@ class Motor:
         self._avisadas = set()
         self._na_base = False
         self._a_salvo = False       # na base ou a caminho dela: gente no mapa não interrompe
-        self._viu_base = False      # a árvore da base estava no quadro que disparou o fluxo
+        self._zona_inicio = ""      # zona no quadro que disparou o fluxo
+        self._hostil = False        # o fluxo começou em mapa hostil: pode teleportar mesmo no horário de boss
+        self._boss_viagem_ate = 0   # a caminho do boss: a árvore do mapa ainda pode estar na tela
         self._reativando = False
         self._ult_painel = 0
         self._ult_checagem = 0
@@ -251,14 +258,16 @@ class Motor:
                 f.desde = 0
                 f.estado = "ok" if f.Negar else "aguardando"
                 continue
-            if self._eh_fuga(f) and self.ver_base(quadro, x, y):
+            zona = self.zona(quadro, x, y) if self._eh_fuga(f) else ""
+            if zona == "segura":
                 # REGRA: a base é zona segura: gente no mapa não dispara a fuga (senão apertaria 1 sem parar).
                 # Os outros fluxos seguem valendo: o Suporte continua conferindo se o modo está ativo.
                 f.desde = 0
                 f.estado = "na base, seguro"
                 continue
-            if self._eh_fuga(f) and self._olhar_boss(quadro, x, y, agora, forcar=True):
-                # REGRA: no horário de boss não foge, mesmo com gente no mapa
+            if self._eh_fuga(f) and self._olhar_boss(quadro, x, y, agora, forcar=True) and not self._longe_do_boss(zona, agora):
+                # REGRA: no horário de boss não foge, mesmo com gente no mapa. A exceção é a árvore dourada:
+                # ela mostra que está num mapa hostil, e não onde o boss nasce, então pode teleportar
                 f.desde = 0
                 falta = (self._boss_ate - agora + 999) // 1000
                 f.estado = f"boss, não foge: {falta // 60}:{falta % 60:02d}"
@@ -278,7 +287,8 @@ class Motor:
             if f.ultima and agora - f.ultima < f.Cooldown:
                 f.estado = f"espera {(f.Cooldown - (agora - f.ultima)) / 1000:.1f}s"
                 continue
-            if agora < self._no_boss_ate and (self._eh_ida_ao_boss(f) or f is self.fluxo_de_troca()):
+            if agora < self._no_boss_ate and (self._eh_ida_ao_boss(f) or (
+                    f is self.fluxo_de_troca() and not self._longe_do_boss(self.zona(quadro, x, y), agora))):
                 # REGRA: está no boss: não clica na Incursão de novo nem volta ao mapa pelo suporte
                 f.desde = 0
                 falta = (self._no_boss_ate - agora + 999) // 1000
@@ -289,7 +299,7 @@ class Motor:
                 escolhido = (idx, f)
         if escolhido:
             escolhido[1].estado = "executando"
-            self._viu_base = self.ver_base(quadro, x, y)
+            self._zona_inicio = self.zona(quadro, x, y)
         self._publicar(fluxos, forcar=bool(escolhido))
         if escolhido:
             self.executar(escolhido[1], automatico=True, prioridade=escolhido[0], pelo_gatilho=True)
@@ -341,10 +351,12 @@ class Motor:
             r = self.ver_gatilho(quadro, g, x, y, sem_lapide=self._na_base)
             g.score, g.visto, g.olhada = r.score, r.achou, agora
             if r.achou:
-                if self._eh_fuga(g) and self.ver_base(quadro, x, y):
+                zona = self.zona(quadro, x, y) if self._eh_fuga(g) else ""
+                if zona == "segura":
                     self._a_salvo = True       # na base: segue o fluxo mesmo com gente no mapa
                     continue
-                if self._eh_fuga(g) and self._olhar_boss(quadro, x, y, agora, forcar=True):
+                if (self._eh_fuga(g) and self._olhar_boss(quadro, x, y, agora, forcar=True)
+                        and not self._longe_do_boss(zona, agora)):
                     continue
                 return g
         return None
@@ -358,7 +370,8 @@ class Motor:
         self._prio_atual = prioridade
         self._auto_atual = automatico
         self._interrompido_por = None
-        self._a_salvo, self._viu_base = self._viu_base, False
+        self._a_salvo, self._hostil = self._zona_inicio == "segura", self._zona_inicio == "hostil"
+        self._zona_inicio = ""
         mouse = N.pos_mouse()
         ok = recuperou = False
         self.ao_executar(True)
@@ -411,7 +424,7 @@ class Motor:
             f.desde = 0
             f.estado = ""
             self._prio_atual = None
-            self._na_base = self._a_salvo = False
+            self._na_base = self._a_salvo = self._hostil = False
             self.ao_executar(False)
             self._rodando.release()
         return ok
@@ -560,6 +573,7 @@ class Motor:
             self.log(f"   ⚠ {rotulo(imagem)} continua na tela depois de 3 cliques: pode faltar confirmar algo no jogo")
         agora = agora_ms()
         self._boss_visto = agora
+        self._boss_viagem_ate = agora + BOSS_VIAGEM_MS
         self._boss_ate = self._no_boss_ate = agora + self.cfg.BossSegundos * 1000
         self.log(f"   foi para o boss: não teleporta nem reativa o suporte por {self.cfg.BossSegundos / 60:g} min")
         return True
@@ -585,13 +599,33 @@ class Motor:
         """True se há uma imagem boa da base para conferir; sem ela, tudo funciona como antes."""
         return bool(self.cfg.ImagemBase) and bool(self._boas([self.cfg.ImagemBase]))
 
-    def ver_base(self, quadro, x, y):
-        return self.confere_base() and self.busca.procurar(
-            quadro, self.cfg.ImagemBase, x, y, self.limiar, self.cfg.Escalas).achou
+    def zona(self, quadro, x, y):
+        """"segura" (árvore verde), "hostil" (árvore dourada) ou "" (nenhuma na tela).
+        As duas têm o mesmo desenho e se confundem na busca: quem decide é a cor do que foi encontrado."""
+        imagens = [(nome, z) for nome, z in ((self.cfg.ImagemBase, "segura"), (self.cfg.ImagemHostil, "hostil"))
+                   if nome and self._boas([nome])]
+        for nome, _ in imagens:
+            r = self.busca.procurar(quadro, nome, x, y, self.limiar, self.cfg.Escalas)
+            if not r.achou:
+                continue
+            alt, larg = (max(1, round(v * r.escala)) for v in self.busca._modelo(nome).shape[:2])
+            cx, cy = max(0, r.x - x - larg // 2), max(0, r.y - y - alt // 2)
+            visto = tom(quadro[cy:cy + alt, cx:cx + larg])
+            dif, z = min((float(np.linalg.norm(visto - tom(self.busca._modelo(n)))), z) for n, z in imagens)
+            if dif <= TOM_MAX:
+                return z
+        return ""
+
+    def zona_agora(self, hwnd):
+        x, y, w, h = self.area_busca(hwnd)
+        return self.zona(N.capturar(x, y, w, h), x, y) if w > 0 and h > 0 else ""
 
     def esta_na_base(self, hwnd):
-        x, y, w, h = self.area_busca(hwnd)
-        return w > 0 and h > 0 and self.ver_base(N.capturar(x, y, w, h), x, y)
+        return self.zona_agora(hwnd) == "segura"
+
+    def _longe_do_boss(self, zona, agora):
+        """A árvore dourada mostra que está em mapa hostil, não onde o boss nasce (exceto durante a viagem até ele)."""
+        return zona == "hostil" and agora >= self._boss_viagem_ate
 
     def _eh_fuga(self, f):
         """Fluxo que foge para a base quando algo aparece (o Mapa): chama o fluxo de troca."""
@@ -607,8 +641,10 @@ class Motor:
         False só se foi interrompido ou a tecla é inválida."""
         c = self.cfg
         conferir = self.confere_base()
-        ja_estava = conferir and self.esta_na_base(hwnd)
-        if not ja_estava and self._auto_atual and self.em_boss():
+        zona = self.zona_agora(hwnd)
+        ja_estava = zona == "segura"
+        longe = self._hostil or self._longe_do_boss(zona, agora_ms())
+        if not ja_estava and self._auto_atual and self.em_boss() and not longe:
             # REGRA: nenhum fluxo automático teleporta no horário de boss: segue no mesmo mapa
             self.log(f"   horário de boss: não apertou {c.TeclaBase}, segue no mesmo mapa")
             return True

@@ -26,7 +26,8 @@ PARA_QUE = {
     "recuperar": "botão Recuperar (depois do caixão)",
     "confirmar": "botão Confirmar (fim da recuperação)",
     "bandeira": "bandeirinha vermelha no mapa: alguém perto, foge (1 + troca)",
-    "base": "árvore que só aparece na base: zona segura, ignora gente no mapa e não aperta a tecla da base de novo",
+    "base": "árvore VERDE: base, zona segura. Ignora gente no mapa e não aperta a tecla da base de novo",
+    "hostil": "árvore DOURADA: mapa hostil. Pode fugir mesmo no horário de boss, porque não está onde ele nasce",
     "boss": "ícone do horário de boss: quando aparece, não teleporta pelo tempo definido em Ajustes",
     "incursao": "botão da Incursão: quando aparece, clica para ir ao boss",
     "menu": "botão ≡ do menu: recorte o ícone INTEIRO, não só uma barrinha",
@@ -513,7 +514,9 @@ class App(Telas):
                         marca = "  ◀ da vez" if j == vez else ""
                         out.append((nome, f"{i + 1}. mapa {j + 1}/{len(imgs)}: {rotulo(im)}{marca}", im, tipo, i, j))
         if self.cfg.ImagemBase:
-            out.append(("Zona segura", "está na base", self.cfg.ImagemBase, "base", -1, 0))
+            out.append(("Zonas", "segura (base)", self.cfg.ImagemBase, "zona", -1, 0))
+        if self.cfg.ImagemHostil:
+            out.append(("Zonas", "hostil", self.cfg.ImagemHostil, "zona", -1, 0))
         if self.cfg.ImagemBoss:
             out.append(("Horário de boss", "não teleporta", self.cfg.ImagemBoss, "boss", -1, 0))
         return out
@@ -660,8 +663,11 @@ class App(Telas):
                 msg = "✖ o arquivo não existe"
             else:
                 res = self.motor.procurar(h, arq)
+                zona = self.motor.zona_agora(h) if r[3] == "zona" else None
                 msg = (f"● está na tela agora ({res.pct})" if res.achou else
                        f"○ não está na tela agora (maior semelhança {res.pct}; mínimo {self.cfg.Precisao}%)")
+                if zona is not None:         # as duas árvores se parecem: o que vale é a cor
+                    msg = f"Pela cor da árvore, agora está em zona {zona.upper()}" if zona else "○ nenhuma árvore na tela agora"
             self.na_tela(lambda: (self._detalhe_imagem(msg), self.log(f"Teste {arq}: {msg}")))
 
         threading.Thread(target=tarefa, daemon=True).start()

@@ -43,13 +43,14 @@ Regras fixas, que valem com qualquer configuração:
 4. Se o suporte sair sozinho, ele é reativado no mesmo mapa, sem ir à base. Carregamento ou janela por cima não conta
    como saída, a não ser que dure mais de 30 s. Se a faixa estiver na tela, nenhum fluxo de erro começa.
 5. Um fluxo de prioridade maior interrompe o que estiver rodando.
-6. A base é zona segura, reconhecida pela árvore (`base.png`):
+6. A cor da árvore diz a zona: **verde** (`base.png`) é a base, zona segura; **dourada** (`hostil.png`) é mapa hostil. Na base:
    - gente no mapa é ignorada, então ele não fica apertando a tecla da base;
    - o suporte continua sendo conferido e é reativado se sair;
    - ao fugir, ele aperta a tecla uma vez, espera a árvore aparecer (até 20 s) e segue o fluxo. Se já estiver lá, não aperta.
 7. Horário de boss: quando o ícone (`boss.png`) aparece, nada teleporta por 4 min (Ajustes). Ele não foge de gente no mapa
    nem vai à base por erro. A Morte e a reativação do suporte no mesmo mapa continuam. O tempo conta da primeira aparição
-   e só vale de novo se o ícone ficar 1 min fora da tela.
+   e só vale de novo se o ícone ficar 1 min fora da tela. Exceção: com a árvore **dourada** na tela, ele não está onde o
+   boss nasce, então pode fugir.
 8. Incursão (fluxo Boss): quando o botão (`incursao.png`) aparece, clica nele para ir ao boss, até 3 vezes se não pegar.
    Durante a pausa do boss, o suporte não é reativado, porque isso levaria o personagem de volta ao mapa. Depois, volta ao normal.
 9. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
