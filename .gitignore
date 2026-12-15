@@ -5,3 +5,5 @@ erro.log
 codigo/estado.json
 codigo/img/antigas/
 *.invalido
+*.bak
+codigo/erros/

@@ -1,5 +1,5 @@
 ﻿# Gera o Noctis como um arquivo só: Noctis.exe, nesta pasta.
-#   - antes de gerar, confere se as regras continuam iguais às originais;
+#   - antes de gerar, roda o teste das regras;
 #   - a configuração e as imagens em uso vão embutidas como padrão.
 # Uso: powershell -ExecutionPolicy Bypass -File gerar_exe.ps1
 $ErrorActionPreference = 'Stop'
@@ -11,7 +11,7 @@ $exe      = Join-Path $raiz 'Noctis.exe'
 $dados    = Join-Path $env:APPDATA 'Noctis'
 
 py (Join-Path $codigo 'testes\test_regras.py')
-if ($LASTEXITCODE -ne 0) { throw 'As regras mudaram em relação ao original: o .exe não foi gerado.' }
+if ($LASTEXITCODE -ne 0) { throw 'O teste das regras falhou: o .exe não foi gerado.' }
 
 if (-not (Test-Path (Join-Path $recursos 'noctis.ico'))) { py (Join-Path $recursos 'criar_icone.py') }
 
@@ -38,8 +38,9 @@ py -m PyInstaller --noconfirm --clean --onefile --windowed --name Noctis `
     (Join-Path $codigo 'Noctis.pyw')
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar o .exe' }
 
-if (Get-Process Noctis -ErrorAction SilentlyContinue) {
-    throw "Feche o Noctis e copie o novo arquivo de $saida"
-}
+# o Windows deixa renomear um .exe em uso: a versão aberta continua rodando até ser fechada
+$anterior = Join-Path $raiz 'Noctis.anterior.exe'
+Remove-Item $anterior -Force -ErrorAction SilentlyContinue
+if (Test-Path $exe) { Rename-Item $exe 'Noctis.anterior.exe' }
 Copy-Item (Join-Path $saida 'Noctis.exe') $exe -Force
 Write-Host "Pronto: $exe"

@@ -17,15 +17,12 @@ def montar_passo(tipo, valor, timeout):
     return f"{tipo}|{valor}" + (f"|{timeout}" if timeout is not None else "")
 
 
-NOMES_MAPAS = {"vale": "Vale da Pedra Cinzenta", "habitacoes": "Habitações Desmoronadas",
-               "pedreira": "Pedreira de Minério Vermelho", "vento": "Passo do Vento Desolado"}
-
-
 def rotulo(nome):
-    """'mapa_vale.png' -> 'Vale'; 'suporte.png' -> 'suporte' (nomes curtos para o log)."""
+    """'mapa_vale.png' -> 'Vale'; 'suporte.png' -> 'suporte' (nomes curtos para o log).
+    É só o nome do arquivo: a imagem pode ter sido trocada pela de outro mapa."""
     base = os.path.splitext(os.path.basename(nome or ""))[0]
     if base.startswith("mapa_"):
-        return NOMES_MAPAS.get(base[5:], base[5:].replace("_", " ").capitalize())
+        return base[5:].replace("_", " ").capitalize()
     return base.replace("_", " ")
 
 

@@ -48,8 +48,8 @@ class CartaoFluxo(tk.Frame):
         self._valor = min(100, int(numero)) if numero.isdigit() else 0
         self._cor = COR["luar"] if visivel else COR["apagado"]
         cor = (COR["luar"] if estado in ("executando", "pronto") or estado.startswith("confirmando")
-               else COR["ok"] if estado in ("ok", "aguardando")
-               else COR["aviso"] if estado in ("sem imagem boa", "jogo fora de foco") else COR["suave"])
+               else COR["ok"] if estado in ("ok", "aguardando", "na base, seguro")
+               else COR["aviso"] if estado in ("sem imagem boa", "jogo fora de foco", "tela sem menu") else COR["suave"])
         self.ordem.configure(text=str(ordem))
         self.nome.configure(text=nome, fg=COR["suave"] if estado == "desligado" else COR["texto"])
         self.estado.configure(text=estado, fg=cor)

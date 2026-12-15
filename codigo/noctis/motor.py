@@ -5,14 +5,19 @@ import threading
 import time
 
 from . import nativo as N
-from .config import ARQ_ESTADO, PASTA_IMG
+from .config import ARQ_ESTADO, PASTA, PASTA_IMG
 from .passos import (TIPOS_IMAGEM, alvo_rodizio, descrever_passo, ler_passo, ler_rodizio, montar_passo, rotulo,
                      validar_passo)
-from .visao import Buscador, Resultado
+from .visao import Buscador, Resultado, salvar_png
 
-AUSENTE_MS = 500        # filtro contra piscada: a faixa do suporte precisa sumir por 0,5 s para contar como "saiu"
+AUSENTE_MS = 5_000      # a faixa do suporte precisa faltar por 5 s, com o botão de menu na tela, para contar como "saiu"
+SEM_MENU_MS = 30_000    # sem o botão de menu (carregando, janela aberta), só conta como "saiu" depois de 30 s
+MENU_MIN = 0.9          # semelhança mínima do botão de menu para valer como "o jogo está na tela normal"
+FOCO_MS = 1_000         # ao voltar o foco do jogo, espera a tela firmar antes de decidir qualquer coisa
 PARADO_MS = 120         # a imagem precisa ficar parada por isso antes do clique (menus deslizam ao abrir)
 PARADO_MAX_MS = 1500    # se nunca parar (ícone animado), clica na posição mais recente
+
+CHEGAR_BASE_MS = 20_000  # depois de apertar a tecla da base, espera até isso a árvore da base aparecer
 
 
 def agora_ms():
@@ -34,6 +39,8 @@ class Motor:
         self.clicando = False
         self._avisadas = set()
         self._na_base = False
+        self._a_salvo = False       # na base ou a caminho dela: gente no mapa não interrompe
+        self._viu_base = False      # a árvore da base estava no quadro que disparou o fluxo
         self._reativando = False
         self._ult_painel = 0
         self._ult_checagem = 0
@@ -41,6 +48,9 @@ class Motor:
         self._auto_atual = False
         self._interrompido_por = None
         self._fora_de_foco = False
+        self._foco_em = 0           # quando o jogo voltou ao primeiro plano
+        self._sem_menu_desde = 0    # a faixa do suporte e o botão de menu sumiram juntos desde
+        self._so_inativo = False    # reativação: para assim que vir que o suporte já está ativo
         self._falhou = False
         self.contadores = self._ler_estado()
         self._ativo = False
@@ -193,6 +203,12 @@ class Motor:
             self._fora_de_foco = False
             self.log("▶ jogo em foco: vigiando")
             self.ao_status("Ativo")
+            self._foco_em = agora_ms()
+            with self.trava:
+                for f in self.cfg.Fluxos:
+                    f.desde = 0
+        if self._foco_em and agora_ms() - self._foco_em < FOCO_MS:
+            return
         x, y, w, hh = self.area_busca(h)
         if w <= 0 or hh <= 0:
             return
@@ -214,6 +230,8 @@ class Motor:
             elif not f.Olhar or agora - f.olhada >= f.Olhar:
                 r = self.ver_gatilho(quadro, f, x, y)
                 if f.Negar:
+                    if r.achou:
+                        self._sem_menu_desde = 0
                     # REGRA: a faixa oscila (89% perto do mínimo): para "continua ativo" basta 12 pontos a menos
                     presente = r.achou or r.score >= max(0.5, self.limiar - 0.12)
                     f.score, f.visto, f.olhada = r.score, presente, agora
@@ -225,8 +243,20 @@ class Motor:
                 f.desde = 0
                 f.estado = "ok" if f.Negar else "aguardando"
                 continue
+            if self._eh_fuga(f) and self.ver_base(quadro, x, y):
+                # REGRA: a base é zona segura: gente no mapa não dispara a fuga (senão apertaria 1 sem parar).
+                # Os outros fluxos seguem valendo: o Suporte continua conferindo se o modo está ativo.
+                f.desde = 0
+                f.estado = "na base, seguro"
+                continue
             if not f.desde:
                 f.desde = agora
+                self._sem_menu_desde = self._sem_menu_desde if f.Negar else 0
+            if f.Negar and not self._ausencia_vale(quadro, x, y, agora):
+                # carregando ou com uma janela por cima: a faixa some, mas o suporte continua ativo
+                f.desde = 0
+                f.estado = "tela sem menu"
+                continue
             confirmar = max(f.Confirmar, AUSENTE_MS) if f.Negar else f.Confirmar
             if agora - f.desde < confirmar:
                 f.estado = f"confirmando {(confirmar - (agora - f.desde)) / 1000:.1f}s"
@@ -239,6 +269,7 @@ class Motor:
                 escolhido = (idx, f)
         if escolhido:
             escolhido[1].estado = "executando"
+            self._viu_base = self.ver_base(quadro, x, y)
         self._publicar(fluxos, forcar=bool(escolhido))
         if escolhido:
             self.executar(escolhido[1], automatico=True, prioridade=escolhido[0], pelo_gatilho=True)
@@ -276,7 +307,8 @@ class Motor:
         cand = [g for g in maiores
                 if g.Habilitado and g.Gatilho and not g.Negar and self.imagens_gatilho(g)
                 and not (g.ultima and agora - g.ultima < g.Cooldown)
-                and not (g.Olhar and agora - g.olhada < g.Olhar)]
+                and not (g.Olhar and agora - g.olhada < g.Olhar)
+                and not (self._a_salvo and self._eh_fuga(g))]
         if not cand:
             return None
         x, y, w, h = self.area_busca(hwnd)
@@ -288,6 +320,9 @@ class Motor:
             r = self.ver_gatilho(quadro, g, x, y, sem_lapide=self._na_base)
             g.score, g.visto, g.olhada = r.score, r.achou, agora
             if r.achou:
+                if self._eh_fuga(g) and self.ver_base(quadro, x, y):
+                    self._a_salvo = True       # na base: segue o fluxo mesmo com gente no mapa
+                    continue
                 return g
         return None
 
@@ -300,6 +335,7 @@ class Motor:
         self._prio_atual = prioridade
         self._auto_atual = automatico
         self._interrompido_por = None
+        self._a_salvo, self._viu_base = self._viu_base, False
         mouse = N.pos_mouse()
         ok = recuperou = False
         self.ao_executar(True)
@@ -315,7 +351,7 @@ class Motor:
                 self.log(f"▶ {f.Nome}")
                 passos = self.passos_com_regras(f)
             self.ao_status(f.Nome)
-            self._reativando = reativar
+            self._reativando = self._so_inativo = reativar
             self._falhou = False
             ok = self._rodar(f.Nome, passos, 0)
             if self._interrompido_por:
@@ -323,6 +359,11 @@ class Motor:
             elif ok:
                 self.log(f"✔ {f.Nome} concluído")
                 self.ao_status(f"{f.Nome}: concluído")
+            elif self._falhou and self.suporte_ativo():
+                # REGRA: com o suporte ativo na tela não há o que recuperar
+                self.log("✔ o suporte está ativo na tela: não precisa recuperar")
+                self.ao_status("Suporte ativo")
+                ok = True
             elif self._falhou:
                 # REGRA: qualquer erro = 1 + troca de mapa (roda o fluxo de troca, que sempre começa na base)
                 rec = self.recuperacao_com_regras()
@@ -339,11 +380,11 @@ class Motor:
         finally:
             if not self._interrompido_por:      # interrompido: pode voltar logo depois do prioritário
                 f.ultima = agora_ms()           # (inclusive depois de recuperar: evita trocar de novo na hora)
-            self._reativando = False
+            self._reativando = self._so_inativo = False
             f.desde = 0
             f.estado = ""
             self._prio_atual = None
-            self._na_base = False
+            self._na_base = self._a_salvo = False
             self.ao_executar(False)
             self._rodando.release()
         return ok
@@ -397,6 +438,127 @@ class Motor:
                 # chama a troca: o 1 + espera fica por conta dela (evita apertar 1 duas vezes)
                 return [s for k, s in enumerate(passos) if k > i or not self._eh_passo_de_base(s)]
         return passos
+
+    # ------------------------------------------------ o suporte está mesmo desligado?
+    def suporte_ativo(self):
+        """True se a faixa do suporte está na tela agora."""
+        troca, h = self.fluxo_de_troca(), self.jogo_em_foco()
+        if not h or troca is None or not troca.Negar or not self.imagens_gatilho(troca):
+            return False
+        x, y, w, hh = self.area_busca(h)
+        return w > 0 and hh > 0 and self.ver_gatilho(N.capturar(x, y, w, hh), troca, x, y).achou
+
+    def _imagem_menu(self):
+        """Imagem do 1º clique do fluxo do suporte: o botão de menu, que só aparece na tela normal do jogo."""
+        troca = self.fluxo_de_troca()
+        with self.trava:
+            passos = list(troca.Passos) if troca else []
+        return next((ler_passo(s)[1] for s in passos if ler_passo(s)[0] == "clicar"), "")
+
+    def _ausencia_vale(self, quadro, x, y, agora):
+        """A falta da faixa só prova que o suporte saiu se o jogo está na tela normal (botão de menu visível).
+        Se o botão também sumiu por muito tempo, vale assim mesmo, para nunca ficar parado."""
+        menu = self._imagem_menu()
+        if not self.busca.existe(menu):
+            return True
+        if self.busca.procurar(quadro, menu, x, y, self.limiar, self.cfg.Escalas).score >= MENU_MIN:
+            self._sem_menu_desde = 0
+            return True
+        self._sem_menu_desde = self._sem_menu_desde or agora
+        return agora - self._sem_menu_desde >= SEM_MENU_MS
+
+    def _ja_aberto(self, passos, i, hwnd):
+        """O 1º clique abre o menu; se ele já está aberto, clicar de novo FECHARIA. Confere pela imagem seguinte."""
+        if any(ler_passo(s)[0] == "clicar" for s in passos[:i]) or i + 1 >= len(passos):
+            return False
+        tipo, valor, _ = ler_passo(passos[i + 1])
+        return tipo == "clicar" and self.busca.existe(valor) and self.procurar(hwnd, valor).achou
+
+    def _repetir_clique(self, passos, i, profundidade):
+        """O passo i não achou a imagem. Se o botão do passo anterior continua na tela, o clique pode não ter pego:
+        clica nele mais uma vez e tenta de novo. -> True se deu certo."""
+        if i == 0 or self._interrompido_por or self._abortar or self._falhou:
+            return False
+        tipo, valor, _ = ler_passo(passos[i - 1])
+        alvo = alvo_rodizio(valor, self.contadores)[0] if tipo == "rodizio" else valor
+        h = self.jogo_em_foco()
+        if tipo not in ("clicar", "rodizio") or not h or not self.procurar(h, alvo).achou:
+            return False
+        self.log(f"   {rotulo(alvo)} continua na tela: clicando mais uma vez")
+        return self._passo(passos[i - 1], h, profundidade) and self._passo(passos[i], h, profundidade)
+
+    def _fotografar_erro(self, nome, passo):
+        """Guarda a tela do jogo no momento do erro em erros\\ (só neste PC; ficam as 20 mais recentes)."""
+        try:
+            h = self.jogo_em_foco()
+            if not h:
+                return
+            x, y, w, hh = self.area_busca(h)
+            pasta = os.path.join(PASTA, "erros")
+            os.makedirs(pasta, exist_ok=True)
+            alvo = "".join(c if c.isalnum() else "-" for c in f"{nome} {descrever_passo(passo)}")
+            arq = f"{time.strftime('%Y%m%d-%H%M%S')} {alvo}.png"
+            if salvar_png(N.capturar(x, y, w, hh), os.path.join(pasta, arq)):
+                self.log(f"   tela do erro guardada em erros: {arq}")
+            for velha in sorted(os.listdir(pasta))[:-20]:
+                os.remove(os.path.join(pasta, velha))
+        except Exception as e:
+            self.log(f"   não foi possível guardar a tela do erro: {e}")
+
+    # ------------------------------------------------ base (zona segura)
+    def confere_base(self):
+        """True se há uma imagem boa da base para conferir; sem ela, tudo funciona como antes."""
+        return bool(self.cfg.ImagemBase) and bool(self._boas([self.cfg.ImagemBase]))
+
+    def ver_base(self, quadro, x, y):
+        return self.confere_base() and self.busca.procurar(
+            quadro, self.cfg.ImagemBase, x, y, self.limiar, self.cfg.Escalas).achou
+
+    def esta_na_base(self, hwnd):
+        x, y, w, h = self.area_busca(hwnd)
+        return w > 0 and h > 0 and self.ver_base(N.capturar(x, y, w, h), x, y)
+
+    def _eh_fuga(self, f):
+        """Fluxo que foge para a base quando algo aparece (o Mapa): chama o fluxo de troca."""
+        troca = self.fluxo_de_troca()
+        if f.Negar or troca is None or f is troca:
+            return False
+        with self.trava:
+            passos = list(f.Passos)
+        return any(ler_passo(s)[0] == "fluxo" and ler_passo(s)[1].lower() == troca.Nome.lower() for s in passos)
+
+    def _ir_para_base(self, hwnd):
+        """Aperta a tecla da base uma vez e espera chegar. Se já estiver na base, não aperta.
+        False só se foi interrompido ou a tecla é inválida."""
+        c = self.cfg
+        conferir = self.confere_base()
+        ja_estava = conferir and self.esta_na_base(hwnd)
+        if not ja_estava and not N.tecla(c.TeclaBase, c.DuracaoTecla):
+            self.log(f"   ✖ tecla da base desconhecida: {c.TeclaBase}")
+            return False
+        self.contadores["tp"] = int(self.contadores.get("tp", 0)) + 1
+        self._salvar_estado()
+        self._na_base = True
+        if ja_estava:
+            self._a_salvo = True
+            self.log(f"   já está na base: não apertou {c.TeclaBase}, segue o fluxo")
+            return True
+        self.log(f"   apertou {c.TeclaBase}: indo para a base (teleporte nº {self.contadores['tp']})")
+        time.sleep(c.AtrasoTecla / 1000)
+        if not conferir:
+            return True
+        self._a_salvo = True                   # já está fugindo: não recomeça a fuga no caminho
+        inicio = agora_ms()
+        while agora_ms() - inicio < CHEGAR_BASE_MS:
+            h = self.jogo_em_foco() or hwnd
+            if not self._pode_seguir(h):
+                return False
+            if self.esta_na_base(h):
+                self.log(f"   chegou na base ({(agora_ms() - inicio) / 1000:.1f} s)")
+                return True
+            time.sleep(0.1)
+        self.log(f"   ⚠ não viu a árvore da base em {CHEGAR_BASE_MS // 1000} s: seguindo o fluxo mesmo assim")
+        return True
 
     # ------------------------------------------------ gatilhos com várias imagens
     def fluxo_morte(self):
@@ -533,15 +695,25 @@ class Motor:
         return True
 
     def _rodar(self, nome, passos, profundidade):
+        troca = self.fluxo_de_troca()
+        do_suporte = troca is not None and nome == troca.Nome
         for i, s in enumerate(passos, 1):
             h = self.jogo_em_foco()
             if not self._pode_seguir(h):
                 return False
-            if not self._passo(s, h, profundidade):
+            if do_suporte and ler_passo(s)[0] in ("clicar", "rodizio"):
+                if self._so_inativo and self.suporte_ativo():
+                    self.log("   o suporte já está ativo na tela: nada a fazer")
+                    return True
+                if self._ja_aberto(passos, i - 1, h):
+                    self.log(f"   {rotulo(ler_passo(s)[1])} já estava aberto")
+                    continue
+            if not (self._passo(s, h, profundidade) or (do_suporte and self._repetir_clique(passos, i - 1, profundidade))):
                 if not self._interrompido_por and not self._abortar and not self._falhou:
                     self._falhou = True
                     self.log(f"✖ {nome} falhou no passo {i}: {descrever_passo(s)}")
                     self.ao_status(f"{nome}: falhou no passo {i}")
+                    self._fotografar_erro(nome, s)
                 return False
         return True
 
@@ -558,16 +730,10 @@ class Motor:
             time.sleep(c.AtrasoTecla / 1000)
             return True
         if tipo == "base":
-            # SEMPRE vai para a base antes de trocar de mapa: tecla da base + conta teleporte + espera atenta
+            # SEMPRE passa pela base antes de trocar de mapa: confirma que chegou + conta teleporte + espera atenta
             ms = valor if valor.isdigit() else "0"
-            if not N.tecla(c.TeclaBase, c.DuracaoTecla):
-                self.log(f"   ✖ tecla da base desconhecida: {c.TeclaBase}")
+            if not self._ir_para_base(hwnd):
                 return False
-            self.contadores["tp"] = int(self.contadores.get("tp", 0)) + 1
-            self._salvar_estado()
-            self._na_base = True
-            self.log(f"   apertou {c.TeclaBase}: indo para a base (teleporte nº {self.contadores['tp']})")
-            time.sleep(c.AtrasoTecla / 1000)
             return self._passo(f"esperar|{ms}", hwnd, profundidade)
         if tipo == "esperar":
             # espera atenta: continua vigiando (ex.: morreu durante a espera -> Morte assume na hora)

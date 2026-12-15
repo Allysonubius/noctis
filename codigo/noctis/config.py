@@ -66,6 +66,8 @@ class Configuracao:
     HkConfig: str = "F10"
     TeclaBase: str = "1"         # tecla que leva à base (usada pelo passo "base")
     EsperaBase: int = 0          # espera na base depois de apertar a tecla, antes de trocar de mapa (ms)
+    ImagemBase: str = "base.png"  # árvore que só aparece na base (zona segura); vazio = não confere
+    Versao: int = 0              # versão dos dados (ver atualizar_config)
     Fluxos: list = field(default_factory=list)
 
     def salvar(self):
@@ -120,6 +122,23 @@ def preparar_dados():
     _copiar_faltantes(PADRAO)
 
 
+VERSAO_DADOS = 2
+
+
+def atualizar_config(c):
+    """Uma vez por versão: tira as esperas fixas antigas da config já salva. -> True se mudou algo.
+    Elas deixaram de ser necessárias: a árvore confirma a chegada na base e o menu é clicado assim que aparece."""
+    if c.Versao >= VERSAO_DADOS:
+        return False
+    if c.EsperaBase == 15000:            # o padrão antigo; um valor escolhido por você é mantido
+        c.EsperaBase = 0
+    for f in c.Fluxos:
+        f.Cooldown = 0
+        f.Passos = ["clicar|menu.png|10000" if s == "clicar|menu.png" else s for s in f.Passos]
+    c.Versao = VERSAO_DADOS
+    return True
+
+
 def carregar_config():
     """-> (Configuracao, origem). Sem config.json legível, usa os fluxos padrão."""
     preparar_dados()
@@ -136,6 +155,9 @@ def carregar_config():
     c = c or Configuracao()
     if not c.Fluxos:
         c.Fluxos = fluxos_padrao()
+    if os.path.isfile(ARQ_CONFIG) and c.Versao < VERSAO_DADOS:
+        shutil.copy2(ARQ_CONFIG, ARQ_CONFIG + f".v{c.Versao}.bak")
+    atualizar_config(c)
     c.Janela = N.normalizar_processo(c.Janela)
     c.salvar()
     return c, origem

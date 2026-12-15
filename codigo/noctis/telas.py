@@ -281,7 +281,7 @@ class Telas:
         # regras fixas do motor (não dependem da configuração)
         ttk.Label(p, style="Suave.TLabel", justify="left", wraplength=LARGURA,
                   text="Regras fixas: trocar de mapa é sempre base e depois o próximo mapa. Um erro leva à troca "
-                       "de mapa. Se o suporte sair sozinho, ele volta no mesmo mapa.").grid(
+                       "de mapa. Se o suporte sair sozinho, ele volta no mesmo mapa. Na base, gente no mapa é ignorada.").grid(
             row=7, column=0, sticky="w", pady=(10, 0))
         ttk.Button(p, text="Abrir pasta de dados", command=lambda: os.startfile(PASTA)).grid(
             row=8, column=0, sticky="w", pady=(8, 4))

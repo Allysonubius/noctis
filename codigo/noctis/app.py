@@ -26,6 +26,7 @@ PARA_QUE = {
     "recuperar": "botão Recuperar (depois do caixão)",
     "confirmar": "botão Confirmar (fim da recuperação)",
     "bandeira": "bandeirinha vermelha no mapa: alguém perto, foge (1 + troca)",
+    "base": "árvore que só aparece na base: zona segura, ignora gente no mapa e não aperta a tecla da base de novo",
     "menu": "botão ≡ do menu: recorte o ícone INTEIRO, não só uma barrinha",
     "suporte": "opção \"Modo de Suporte\" dentro do menu",
     "cinco": "botão 5 dentro do Modo de Suporte",
@@ -236,8 +237,8 @@ class App(Telas):
         valor = ler_passo(passo)[1]
         alvo, i, n, cada, _ = alvo_rodizio(valor, self.motor.contadores)
         falta = faltam_rodizio(n, cada)
-        self.v_rodizio.set(rotulo(alvo))
-        self.v_rodizio_info.set(f"Mapa {i + 1} de {len(ler_rodizio(valor)[0])}. Troca em {falta} "
+        self.v_rodizio.set(f"Mapa {i + 1} de {len(ler_rodizio(valor)[0])}")
+        self.v_rodizio_info.set(f"{alvo}. Troca em {falta} "
                                 f"teleporte{'s' if falta != 1 else ''} (feitos: {n}).")
 
     def _painel_inicial(self):
@@ -508,6 +509,8 @@ class App(Telas):
                     for j, im in enumerate(imgs):
                         marca = "  ◀ da vez" if j == vez else ""
                         out.append((nome, f"{i + 1}. mapa {j + 1}/{len(imgs)}: {rotulo(im)}{marca}", im, tipo, i, j))
+        if self.cfg.ImagemBase:
+            out.append(("Zona segura", "está na base", self.cfg.ImagemBase, "base", -1, 0))
         return out
 
     def _atualizar_imagens(self):

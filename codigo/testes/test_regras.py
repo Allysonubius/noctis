@@ -1,7 +1,9 @@
-"""Garante que as regras do Noctis são as mesmas da ferramenta original (motor_original.txt).
+"""Confere as regras do Noctis, com relógio e jogo simulados (nada é clicado de verdade).
 
-1) compara o código de cada função/classe de regra, ignorando comentários;
-2) roda cenários iguais nos dois motores, com relógio e jogo simulados (nada é clicado de verdade).
+1) o código das regras é igual ao da ferramenta original (motor_original.txt), fora o que está em ALTERADAS;
+2) sem a imagem da base, os dois motores fazem as mesmas ações, na mesma ordem;
+3) com a imagem da base, vale a regra da zona segura;
+4) com o suporte ativo, nenhum fluxo de erro começa.
 
 Uso: py testes\\test_regras.py
 """
@@ -24,6 +26,9 @@ from noctis import config, motor, nativo as N, passos, visao
 
 # partes trocadas de propósito: só local dos arquivos e importação das versões antigas
 FORA = {"_ler_ini", "_importar_ini", "preparar_dados", "carregar_config"}
+# mudadas de propósito pelas regras da zona segura (a árvore da base) e do suporte já ativo
+ALTERADAS = {"Configuracao", "Motor.__init__", "Motor._tick", "Motor._quem_interrompe", "Motor.executar", "Motor._passo",
+             "Motor._rodar", "rotulo", "NOMES_MAPAS", "AUSENTE_MS"}
 CONSTANTES = {"AUSENTE_MS", "PARADO_MS", "PARADO_MAX_MS", "TIPOS_IMAGEM", "ESCALAS", "NOMES_MAPAS"}
 
 
@@ -54,7 +59,7 @@ def definicoes(fonte):
 
 
 def comparar_codigo():
-    antes = {k: v for k, v in definicoes(original()).items() if k not in FORA}
+    antes = {k: v for k, v in definicoes(original()).items() if k not in FORA | ALTERADAS}
     depois = {}
     for m in (config, passos, visao, motor):
         with open(m.__file__, encoding="utf-8") as f:
@@ -68,7 +73,9 @@ def comparar_codigo():
 
 # ------------------------------------------------------------------ cenários
 
-MENUS = {"menu.png", "suporte.png", "cinco.png", "mapa_vale.png", "mapa_habitacoes.png", "mapa_pedreira.png", "executar.png"}
+MENUS = {"menu.png"}
+MAPAS = {"mapa_vale.png", "mapa_habitacoes.png", "mapa_pedreira.png"}
+JANELAS = {"suporte.png", "cinco.png", "executar.png"} | MAPAS
 
 
 class Relogio:
@@ -90,12 +97,18 @@ def simular(mod, cenario, segundos=60):
     rel, acoes, tela = Relogio(), [], set(cenario.get("tela", ()))
     agenda = sorted(cenario.get("agenda", {}).items())
     falha = set(cenario.get("nunca", ()))
+    viagem = []              # instante em que chega na base
 
     def agora():
         while agenda and rel.t - 1000 >= agenda[0][0]:
             poe, tira = agenda.pop(0)[1]
             tela.update(poe)
             tela.difference_update(tira)
+        if viagem and rel.t >= viagem[0]:
+            viagem.clear()
+            tela.add("base.png")
+            tela.update(MENUS - falha)
+            tela.difference_update(JANELAS)
 
     def registrar(a):
         acoes.append((round(rel.t - 1000, 2), a))
@@ -105,17 +118,27 @@ def simular(mod, cenario, segundos=60):
     nativo.capturar = lambda *a: np.zeros((10, 10, 3), np.uint8)
     nativo.pos_mouse = lambda: (0, 0)
     nativo.mover_mouse = lambda *a: None
-    nativo.tecla = lambda nome, ms=30: (registrar("tecla " + nome), True)[1]
+
+    def tecla(nome, ms=30):
+        registrar("tecla " + nome)
+        tela.discard("suporte_ativo.png")        # ir para a base desliga o suporte
+        if "viagem" in cenario:
+            viagem[:] = [rel.t + cenario["viagem"]]
+        return True
+
+    nativo.tecla = tecla
     guardados = mod.N, mod.time
     mod.N, mod.time = nativo, rel
 
     with open(os.path.join(CODIGO, "config.json"), encoding="utf-8") as f:
         dados = json.load(f)
+    dados["ImagemBase"] = cenario.get("base", "")
     de_dict = getattr(mod, "_de_dict", config._de_dict)
 
     class Teste(mod.Motor):
         def _laco(self): pass                        # sem thread: o teste chama _tick
         def _salvar_estado(self): pass
+        def _fotografar_erro(self, nome, passo): pass
         @staticmethod
         def _ler_estado(): return {"tp": 0}
         def jogo_em_foco(self): return 1
@@ -126,8 +149,21 @@ def simular(mod, cenario, segundos=60):
         def _clique(self, x, y):
             nome = self.ultima
             registrar("clique " + nome)
-            if nome == "bandeira.png": tela.discard(nome); tela.update(MENUS - falha)
-            if nome == "executar.png": tela.add("suporte_ativo.png")
+            perdidos = cenario.get("perde", {})
+            if perdidos.get(nome, 0) > 0:            # o jogo não registrou o clique
+                perdidos[nome] -= 1
+                return
+            if nome == "menu.png":                   # abre ou FECHA o menu
+                tela.symmetric_difference_update({"suporte.png"} - falha)
+            if nome == "suporte.png": tela.discard(nome); tela.update({"cinco.png"} - falha)
+            if nome == "cinco.png": tela.update(MAPAS - falha)
+            if nome in MAPAS: tela.update({"executar.png"} - falha)
+            if nome == "bandeira.png" and "viagem" not in cenario: tela.discard(nome); tela.update(MENUS - falha)
+            if nome == "menu.png" and cenario.get("menu_cobre"): tela.discard("base.png")
+            if nome == "executar.png":
+                tela.difference_update(JANELAS)
+                tela.add("suporte_ativo.png")
+                if "viagem" in cenario: tela.difference_update({"base.png", "bandeira.png"})
             if nome == "caixao.png": tela.update({"recuperar.png", "confirmar.png"})
             if nome == "confirmar.png": tela.difference_update({"caixao.png", "reviver.png", "recuperar.png", "confirmar.png"})
 
@@ -158,8 +194,7 @@ CENARIOS = {
                              "agenda": {15: ({"bandeira.png"}, ()), 30: ({"bandeira.png"}, ())}},
     "saiu do suporte": {"tela": MENUS | {"suporte_ativo.png"}, "agenda": {10: ((), {"suporte_ativo.png"})}},
     "morreu": {"tela": MENUS | {"suporte_ativo.png"}, "agenda": {10: ({"reviver.png", "caixao.png"}, ())}},
-    "erro: mapa não aparece": {"tela": {"bandeira.png"}, "nunca": {"mapa_vale.png"}},
-    "morreu durante a fuga": {"tela": {"bandeira.png"}, "nunca": {"menu.png"},
+    "morreu durante a fuga": {"tela": {"bandeira.png"}, "nunca": {"menu.png"}, "ate": 5,   # depois disso o suporte volta em tempos diferentes, de propósito
                               "agenda": {5: ({"reviver.png", "caixao.png"}, ())}},
     "nada acontece": {"tela": {"suporte_ativo.png"}},
 }
@@ -173,14 +208,126 @@ def comparar_cenarios():
     exec(compile(original(), "motor_original", "exec"), antigo.__dict__)
     for nome, c in CENARIOS.items():
         a, b = simular(antigo, c), simular(motor, c)
-        assert a == b, f"{nome}: {next((x, y) for x, y in zip(a + [None], b + [None]) if x != y)}"
-        feitas = [x[1] for x in a if not x[1].startswith("log ")]
+        a, b = so_acoes(a)[:c.get("ate")], so_acoes(b)[:c.get("ate")]
+        assert a == b, f"{nome}:\n  antes  {a}\n  depois {b}"
+        feitas = a
         assert feitas or nome == "nada acontece", f"{nome}: o cenário não exercitou nada"
         print(f"  igual  {nome}: {len(feitas)} ações  {', '.join(dict.fromkeys(feitas))[:150]}")
+
+
+# ------------------------------------------------------------------ zona segura
+
+def so_acoes(acoes):
+    return [a for _, a in acoes if not a.startswith("log ")]
+
+
+def zona_segura():
+    base = {"base": "base.png", "viagem": 6}       # teleporte demora 6 s; a bandeira continua na tela na base
+    caminho = ["clique menu.png", "clique suporte.png", "clique cinco.png"]
+
+    # foge uma vez, espera chegar e segue o fluxo, mesmo com gente aparecendo no mapa o tempo todo
+    r = simular(motor, {**base, "tela": {"bandeira.png", "suporte_ativo.png"}})
+    a = so_acoes(r)
+    assert a == ["clique bandeira.png", "tecla 1", *caminho, "clique mapa_vale.png", "clique executar.png"], a
+    t = {x: i for i, x in r if not x.startswith("log ")}
+    assert t["clique menu.png"] - t["tecla 1"] >= 6, "abriu o menu antes de chegar na base"
+    print("  ok  foge com gente na base: aperta 1 uma vez, espera chegar e segue")
+
+    # parado na base, suporte ativo, gente no mapa: não faz nada
+    a = so_acoes(simular(motor, {**base, "tela": {"base.png", "bandeira.png", "suporte_ativo.png"} | MENUS}))
+    assert a == [], a
+    print("  ok  na base com suporte ativo: ignora gente no mapa")
+
+    # na base, com gente, o suporte sai: reativa sem apertar 1
+    a = so_acoes(simular(motor, {**base, "tela": {"base.png", "bandeira.png", "suporte_ativo.png"} | MENUS,
+                                 "agenda": {10: ((), {"suporte_ativo.png"})}}))
+    assert a == [*caminho, "clique mapa_vale.png", "clique executar.png"], a
+    print("  ok  na base sem suporte: reativa o suporte sem apertar 1")
+
+    # o menu aberto cobre a árvore: a fuga não pode recomeçar no meio do fluxo
+    a = so_acoes(simular(motor, {**base, "menu_cobre": True, "tela": {"base.png", "bandeira.png"} | MENUS}, 30))
+    assert a == [*caminho, "clique mapa_vale.png", "clique executar.png"], a
+    print("  ok  menu cobrindo a árvore: não volta a apertar 1")
+
+    # erro já na base: tenta o próximo mapa sem apertar 1 de novo
+    a = so_acoes(simular(motor, {**base, "tela": {"bandeira.png", "suporte_ativo.png"}, "nunca": {"mapa_vale.png"}}))
+    assert a.count("tecla 1") == 1 and a[-2:] == ["clique mapa_habitacoes.png", "clique executar.png"], a
+    print("  ok  erro na base: vai para o próximo mapa sem apertar 1 de novo")
+
+    # morrer a caminho da base continua tendo prioridade
+    a = so_acoes(simular(motor, {**base, "tela": {"bandeira.png", "suporte_ativo.png"},
+                                 "agenda": {3: ({"reviver.png", "caixao.png"}, ())}}))
+    assert a[:5] == ["clique bandeira.png", "tecla 1", "clique caixao.png", "clique recuperar.png", "clique confirmar.png"], a
+    assert a[-1] == "clique executar.png" and a.count("tecla 1") <= 2, a
+    print("  ok  morreu a caminho da base: a Morte assume")
+
+    # a árvore nunca aparece: avisa e segue, sem ficar apertando 1
+    r = simular(motor, {"base": "base.png", "tela": {"bandeira.png", "suporte_ativo.png"}})
+    a = so_acoes(r)
+    assert a.count("tecla 1") == 1 and a[-1] == "clique executar.png", a
+    assert any("não viu a árvore" in x for _, x in r)
+    print("  ok  árvore não reconhecida: avisa e segue o fluxo")
+
+
+# ------------------------------------------------------------------ suporte já ativo
+
+def suporte_ativo():
+    menu = ["clique menu.png", "clique suporte.png", "clique cinco.png"]
+    ativo = MENUS | {"suporte_ativo.png"}
+
+    # tela de carregamento: a faixa e o menu somem juntos por 20 s e voltam
+    a = so_acoes(simular(motor, {"tela": ativo, "agenda": {10: ((), ativo), 30: (ativo, ())}}))
+    assert a == [], a
+    print("  ok  carregamento de 20 s: não acha que o suporte saiu")
+
+    # a faixa some sozinha por 3 s (notificação por cima)
+    a = so_acoes(simular(motor, {"tela": ativo, "agenda": {10: ((), {"suporte_ativo.png"}), 13: ({"suporte_ativo.png"}, ())}}))
+    assert a == [], a
+    print("  ok  faixa coberta por 3 s: não faz nada")
+
+    # a faixa volta no meio da reativação: para na hora, sem erro e sem apertar 1
+    r = simular(motor, {"tela": ativo, "nunca": {"cinco.png"},
+                        "agenda": {10: ((), {"suporte_ativo.png"}), 16: ({"suporte_ativo.png"}, ())}})
+    a = so_acoes(r)
+    assert "tecla 1" not in a and not any("recuperação" in x for _, x in r), r
+    print("  ok  faixa volta durante a reativação: não entra no fluxo de erro")
+
+    # erro de verdade, mas com o suporte ativo na tela no fim
+    r = simular(motor, {"tela": ativo, "nunca": {"executar.png"},
+                        "agenda": {10: ((), {"suporte_ativo.png"}), 18: ({"suporte_ativo.png"}, ())}})
+    assert "tecla 1" not in so_acoes(r), r
+    print("  ok  falhou com o suporte ativo: não recupera nem aperta 1")
+
+    # menu já aberto: clicar nele fecharia
+    a = so_acoes(simular(motor, {"tela": MENUS | {"suporte.png"}}))
+    assert a == ["clique suporte.png", "clique cinco.png", "clique mapa_vale.png", "clique executar.png"], a
+    print("  ok  menu já aberto: não clica nele de novo")
+
+    # clique que o jogo não registrou
+    a = so_acoes(simular(motor, {"tela": set(MENUS), "perde": {"cinco.png": 1}}))
+    assert a == [*menu, "clique cinco.png", "clique mapa_vale.png", "clique executar.png"], a
+    print("  ok  clique perdido: clica mais uma vez e segue")
+
+    # saiu de verdade, mesmo sem o botão de menu: não pode ficar parado para sempre
+    a = so_acoes(simular(motor, {"tela": ativo, "agenda": {10: ((), ativo), 60: (MENUS, ())}}, 90))
+    assert a and a[-1] == "clique executar.png", a
+    print("  ok  saiu de verdade: reativa")
+
+    # voltar para o jogo não dispara nada no primeiro segundo; a config antiga perde as esperas fixas
+    c = config.Configuracao(EsperaBase=15000, Fluxos=[config.Fluxo("Suporte", Cooldown=20000, Passos=["clicar|menu.png"])])
+    assert config.atualizar_config(c) and c.EsperaBase == 0 and c.Fluxos[0].Cooldown == 0 and not config.atualizar_config(c)
+    c = config.Configuracao(EsperaBase=3000)
+    config.atualizar_config(c)
+    assert c.EsperaBase == 3000
+    print("  ok  config antiga: tira os 15 s e mantém valores escolhidos por você")
 
 
 if __name__ == "__main__":
     print(f"Código: {comparar_codigo()} regras idênticas ao original")
     print("Cenários:")
     comparar_cenarios()
-    print("OK: as regras não mudaram")
+    print("Zona segura:")
+    zona_segura()
+    print("Suporte já ativo:")
+    suporte_ativo()
+    print("OK: regras conferidas")
