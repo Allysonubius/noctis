@@ -27,6 +27,9 @@ BOSS_SUMIU_MS = 60_000   # só conta como um novo boss se o ícone ficou fora da
 BOSS_VIAGEM_MS = 30_000  # depois de clicar na Incursão, tempo de viagem em que a árvore do mapa ainda pode aparecer
 TOM_MAX = 0.12           # diferença máxima de cor para reconhecer a árvore da zona
 
+RADAR_MAX_MS = 15_000    # sem ver a árvore dourada, é o máximo além de RadarMs que a fuga fica suspensa
+BOSS_MIN = 0.85          # há uma caveira fixa ao lado do radar que chega a 72% com o ícone do boss
+
 
 def agora_ms():
     return int(time.monotonic() * 1000)
@@ -60,6 +63,8 @@ class Motor:
         self._fora_de_foco = False
         self._foco_em = 0           # quando o jogo voltou ao primeiro plano
         self._sem_menu_desde = 0    # a faixa do suporte e o botão de menu sumiram juntos desde
+        self._radar_inicio = 0      # ativou o suporte e espera o radar do mapa atualizar (0 = não espera)
+        self._radar_desde = 0       # desde quando está no mapa (árvore dourada na tela sem interrupção)
         self._boss_ate = 0          # não teleporta até este instante
         self._boss_visto = 0        # última vez que o ícone do boss estava na tela
         self._boss_olhada = 0
@@ -104,6 +109,7 @@ class Motor:
     def ativo(self, v):
         self._ativo = v
         self._abortar = not v
+        self._radar_inicio = 0
         with self.trava:
             for f in self.cfg.Fluxos:
                 f.ultima = f.desde = f.olhada = 0
@@ -231,6 +237,7 @@ class Motor:
         quadro = N.capturar(x, y, w, hh)
         agora = agora_ms()
         self._olhar_boss(quadro, x, y, agora)
+        radar = self._radar_atualizando(self.zona(quadro, x, y), agora) if self._radar_inicio else False
         escolhido = None
         for idx, f in enumerate(fluxos):
             if not f.Habilitado:
@@ -264,6 +271,11 @@ class Motor:
                 # Os outros fluxos seguem valendo: o Suporte continua conferindo se o modo está ativo.
                 f.desde = 0
                 f.estado = "na base, seguro"
+                continue
+            if radar and self._eh_fuga(f):
+                # REGRA: acabou de chegar no mapa: o radar ainda mostra quem estava no lugar anterior
+                f.desde = 0
+                f.estado = "atualizando radar"
                 continue
             if self._eh_fuga(f) and self._olhar_boss(quadro, x, y, agora, forcar=True) and not self._longe_do_boss(zona, agora):
                 # REGRA: no horário de boss não foge, mesmo com gente no mapa. A exceção é a árvore dourada:
@@ -338,7 +350,7 @@ class Motor:
                 if g.Habilitado and g.Gatilho and not g.Negar and self.imagens_gatilho(g)
                 and not (g.ultima and agora - g.ultima < g.Cooldown)
                 and not (g.Olhar and agora - g.olhada < g.Olhar)
-                and not (self._a_salvo and self._eh_fuga(g))
+                and not ((self._a_salvo or self._radar_inicio) and self._eh_fuga(g))
                 and not (agora < self._no_boss_ate and self._eh_ida_ao_boss(g))]
         if not cand:
             return None
@@ -545,6 +557,18 @@ class Motor:
         except Exception as e:
             self.log(f"   não foi possível guardar a tela do erro: {e}")
 
+    # ------------------------------------------------ radar
+    def _radar_atualizando(self, zona, agora):
+        """Depois de ativar o suporte: True até completar RadarMs seguidos no mapa (árvore dourada na tela).
+        O tempo de viagem não conta. Sem reconhecer a árvore, libera a fuga em RADAR_MAX_MS."""
+        self._radar_desde = (self._radar_desde or agora) if zona == "hostil" else 0
+        if ((self._radar_desde and agora - self._radar_desde >= self.cfg.RadarMs)
+                or agora - self._radar_inicio >= self.cfg.RadarMs + RADAR_MAX_MS):
+            self._radar_inicio = self._radar_desde = 0
+            self.log("radar atualizado: voltou a vigiar o mapa")
+            return False
+        return True
+
     # ------------------------------------------------ horário de boss
     def em_boss(self):
         return agora_ms() < self._boss_ate
@@ -587,7 +611,7 @@ class Motor:
             self.log("horário de boss: o tempo acabou, volta a fugir")
         if (forcar or agora - self._boss_olhada >= BOSS_OLHAR_MS) and self.cfg.BossSegundos > 0 and img and self._boas([img]):
             self._boss_olhada = agora
-            if self.busca.procurar(quadro, img, x, y, self.limiar, self.cfg.Escalas).achou:
+            if self.busca.procurar(quadro, img, x, y, max(self.limiar, BOSS_MIN), self.cfg.Escalas).achou:
                 if not self._boss_visto or agora - self._boss_visto >= BOSS_SUMIU_MS:
                     self._boss_ate = agora + self.cfg.BossSegundos * 1000
                     self.log(f"horário de boss: não teleporta por {self.cfg.BossSegundos / 60:g} min")
@@ -830,6 +854,9 @@ class Motor:
                     self.ao_status(f"{nome}: falhou no passo {i}")
                     self._fotografar_erro(nome, s)
                 return False
+        if do_suporte and self.cfg.RadarMs > 0:
+            self._radar_inicio, self._radar_desde = agora_ms(), 0
+            self.log(f"   ao chegar no mapa, espera {self.cfg.RadarMs / 1000:g} s para o radar atualizar")
         return True
 
     def _passo(self, s, hwnd, profundidade=0):

@@ -5,7 +5,8 @@
 3) com a imagem da base, vale a regra da zona segura;
 4) com o suporte ativo, nenhum fluxo de erro começa;
 5) no horário de boss, nada teleporta; a Incursão leva ao boss;
-6) a árvore verde (zona segura) e a dourada (hostil) não se confundem.
+6) a árvore verde (zona segura) e a dourada (hostil) não se confundem;
+7) ao chegar no mapa, espera o radar atualizar antes de poder fugir.
 
 Uso: py testes\\test_regras.py
 """
@@ -31,7 +32,7 @@ from noctis import config, motor, nativo as N, passos, visao
 # partes trocadas de propósito: só local dos arquivos e importação das versões antigas
 FORA = {"_ler_ini", "_importar_ini", "preparar_dados", "carregar_config"}
 # mudadas de propósito pelas regras da zona segura (a árvore da base) e do suporte já ativo
-ALTERADAS = {"Configuracao", "Motor.__init__", "Motor._tick", "Motor._quem_interrompe", "Motor.executar", "Motor._passo",
+ALTERADAS = {"Configuracao", "Motor.ativo", "Motor.__init__", "Motor._tick", "Motor._quem_interrompe", "Motor.executar", "Motor._passo",
              "Motor._rodar", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
 CONSTANTES = {"AUSENTE_MS", "PARADO_MS", "PARADO_MAX_MS", "TIPOS_IMAGEM", "ESCALAS", "NOMES_MAPAS"}
 
@@ -139,6 +140,7 @@ def simular(mod, cenario, segundos=60):
         dados = json.load(f)
     dados["ImagemBase"] = cenario.get("base", "")
     dados["ImagemBoss"] = cenario.get("boss", "")
+    dados["RadarMs"] = cenario.get("radar", 0)
     if cenario.get("incursao"):
         dados["Fluxos"].insert(0, dataclasses.asdict(config.fluxo_boss()))
     de_dict = getattr(mod, "_de_dict", config._de_dict)
@@ -178,6 +180,9 @@ def simular(mod, cenario, segundos=60):
                 tela.difference_update(JANELAS)
                 tela.add("suporte_ativo.png")
                 if "viagem" in cenario: tela.difference_update({"base.png", "bandeira.png"})
+                for em, muda in cenario.get("chegada", {}).items():      # segundos depois de Executar
+                    agenda.append((rel.t - 1000 + em, muda))
+                agenda.sort(key=lambda a: a[0])
             if nome == "caixao.png": tela.update({"recuperar.png", "confirmar.png"})
             if nome == "confirmar.png": tela.difference_update({"caixao.png", "reviver.png", "recuperar.png", "confirmar.png"})
 
@@ -479,6 +484,42 @@ def zona_hostil():
     print("  ok  não chegou ao boss: reativa o suporte sem esperar 4 min")
 
 
+# ------------------------------------------------------------------ radar
+
+def espera_do_radar():
+    c = {"base": "base.png", "viagem": 2, "radar": 5000}
+    ativo = MENUS | {"suporte_ativo.png", "hostil.png"}
+    gente, dourada = {"bandeira.png"}, {"hostil.png"}
+
+    def teclas(r):
+        return [t for t, x in r if x == "tecla 1"]
+
+    # o ciclo do log: chega no mapa em 3 s e o radar ainda mostra gente antiga por 3 s
+    cenario = {**c, "tela": ativo, "agenda": {5: (gente, ())}, "chegada": {3: (dourada | gente, ()), 6: ((), gente)}}
+    sem, com = simular(motor, {**cenario, "radar": 0}, 60), simular(motor, cenario, 60)
+    assert len(teclas(sem)) > 2, "o cenário deveria repetir o ciclo do log sem a espera"
+    assert len(teclas(com)) == 1, teclas(com)
+    print(f"  ok  radar desatualizado: {len(teclas(sem))} teleportes sem a espera, 1 com ela")
+
+    # gente de verdade no mapa novo: foge assim que os 5 s no mapa terminam (a viagem de 3 s não conta)
+    r = simular(motor, {**c, "tela": ativo, "agenda": {5: (gente, ())}, "chegada": {3: (dourada | gente, ())}}, 40)
+    executar = next(t for t, x in r if x == "clique executar.png")
+    assert 8 <= teclas(r)[1] - executar <= 10, (executar, teclas(r))
+    print(f"  ok  gente de verdade no mapa: foge {teclas(r)[1] - executar - 3:.0f} s depois de chegar")
+
+    # a árvore não é reconhecida no mapa: não fica sem fugir para sempre
+    r = simular(motor, {**c, "tela": ativo, "agenda": {5: (gente, ())}, "chegada": {3: (gente, ())}}, 60)
+    executar = next(t for t, x in r if x == "clique executar.png")
+    assert 19 <= teclas(r)[1] - executar <= 22, (executar, teclas(r))
+    print("  ok  árvore não reconhecida: volta a fugir em até 20 s")
+
+    # morrer durante a espera
+    a = so_acoes(simular(motor, {**c, "tela": ativo, "agenda": {5: (gente, ())},
+                                 "chegada": {3: (dourada, ()), 4: ({"reviver.png", "caixao.png"}, ())}}, 30))
+    assert "clique caixao.png" in a, a
+    print("  ok  morreu durante a espera: a Morte recupera na hora")
+
+
 if __name__ == "__main__":
     print(f"Código: {comparar_codigo()} regras idênticas ao original")
     print("Cenários:")
@@ -494,4 +535,6 @@ if __name__ == "__main__":
     print("Zona hostil:")
     cores_das_arvores()
     zona_hostil()
+    print("Radar:")
+    espera_do_radar()
     print("OK: regras conferidas")

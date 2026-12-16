@@ -53,7 +53,9 @@ Regras fixas, que valem com qualquer configuração:
    boss nasce, então pode fugir.
 8. Incursão (fluxo Boss): quando o botão (`incursao.png`) aparece, clica nele para ir ao boss, até 3 vezes se não pegar.
    Durante a pausa do boss, o suporte não é reativado, porque isso levaria o personagem de volta ao mapa. Depois, volta ao normal.
-9. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
+9. Ao ativar o suporte, espera chegar no mapa (árvore dourada) e mais 5 s para o radar atualizar antes de poder fugir
+   (Ajustes). Se não reconhecer a árvore, volta a vigiar em até 20 s.
+10. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
 
 ## Passos
 

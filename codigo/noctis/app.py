@@ -817,7 +817,7 @@ class App(Telas):
         c.LigarAoAbrir = self.v_ligar.get()
         limites = {"Intervalo": (10, 5000), "Precisao": (30, 100), "Timeout": (100, 120_000),
                    "DuracaoTecla": (1, 1000), "AtrasoTecla": (0, 2000), "AtrasoClique": (0, 2000),
-                   "EsperaBase": (0, 120_000), "BossSegundos": (0, 3600)}
+                   "EsperaBase": (0, 120_000), "BossSegundos": (0, 3600), "RadarMs": (0, 60_000)}
         for k, v in self.v_num.items():
             a, b = limites[k]
             setattr(c, k, max(a, min(b, _inteiro(v.get(), getattr(c, k)))))

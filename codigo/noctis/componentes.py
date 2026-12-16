@@ -47,7 +47,7 @@ class CartaoFluxo(tk.Frame):
         numero = gatilho[1:].strip().rstrip("%")
         self._valor = min(100, int(numero)) if numero.isdigit() else 0
         self._cor = COR["luar"] if visivel else COR["apagado"]
-        cor = (COR["luar"] if estado in ("executando", "pronto") or estado.startswith(("confirmando", "boss"))
+        cor = (COR["luar"] if estado in ("executando", "pronto") or estado.startswith(("confirmando", "boss", "atualizando"))
                else COR["ok"] if estado in ("ok", "aguardando", "na base, seguro")
                else COR["aviso"] if estado in ("sem imagem boa", "jogo fora de foco", "tela sem menu") else COR["suave"])
         self.ordem.configure(text=str(ordem))

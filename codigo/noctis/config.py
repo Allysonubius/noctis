@@ -69,6 +69,7 @@ class Configuracao:
     ImagemBase: str = "base.png"  # árvore verde: base, zona segura; vazio = não confere
     ImagemHostil: str = "hostil.png"  # mesma árvore, dourada: mapa hostil
     ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
+    RadarMs: int = 5000          # ao chegar no mapa, espera o radar atualizar antes de poder fugir (0 = desligado)
     BossSegundos: int = 240      # quando o ícone aparece, não teleporta por esse tempo (0 = desligado)
     Versao: int = 0              # versão dos dados (ver atualizar_config)
     Fluxos: list = field(default_factory=list)
