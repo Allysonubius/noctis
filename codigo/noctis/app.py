@@ -71,6 +71,9 @@ class App(Telas):
         self.carregando = False
         self.fila = queue.Queue()
         self._ult_vigia = 0
+        self._arq_log, self._dia_log = None, ""
+        self._ult_erro_interno = ("", 0.0)
+        raiz.report_callback_exception = lambda tipo, e, tb: self._erro_interno(e, tb)
 
         raiz.title("Noctis")
         raiz.resizable(False, False)
@@ -113,37 +116,63 @@ class App(Telas):
             self._atualizar_imagens()
 
     def _processar_fila(self):
+        """A cada 50 ms: mensagens do motor e atalhos. Um erro numa mensagem não pode parar este laço,
+        senão o log, o painel e os atalhos congelam para sempre (e a janela pode ficar sem aceitar cliques)."""
         try:
+            for _ in range(500):                # no máximo 500 por vez: a janela continua respondendo
+                try:
+                    tipo, val = self.fila.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    if tipo == "log":
+                        self.log(val)
+                    elif tipo == "status":
+                        self.status(val)
+                    elif tipo == "painel":
+                        self._atualizar_painel(val)
+                        self._atualizar_rodizio()
+                    elif tipo == "executando":
+                        self._executando(val)
+                    elif tipo == "chamar":
+                        val()
+                except Exception as e:
+                    self._erro_interno(e, e.__traceback__)
             while True:
-                tipo, val = self.fila.get_nowait()
-                if tipo == "log":
-                    self.log(val)
-                elif tipo == "status":
-                    self.status(val)
-                elif tipo == "painel":
-                    self._atualizar_painel(val)
-                    self._atualizar_rodizio()
-                elif tipo == "executando":
-                    self._executando(val)
-                elif tipo == "chamar":
-                    val()
-        except queue.Empty:
-            pass
+                try:
+                    tipo, val = self.atalhos.fila.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    if tipo == "erro":
+                        self.log(val)
+                    elif val == 1:
+                        self.alternar_ativo(not self.motor.ativo)
+                    elif val == 2:
+                        self.rodar_fluxo()
+                    elif val == 3:
+                        self.mostrar()
+                except Exception as e:
+                    self._erro_interno(e, e.__traceback__)
+            self._vigiar_janela()
+        finally:
+            self.r.after(50, self._processar_fila)
+
+    def _erro_interno(self, e, tb=None):
+        """Erro da própria janela: registra (no log e no arquivo, com o local) sem derrubar nada."""
+        import traceback
+        onde = traceback.extract_tb(tb)[-1] if tb else None
+        msg = f"Erro interno: {type(e).__name__}: {e}" + (f" ({os.path.basename(onde.filename)}:{onde.lineno})" if onde else "")
+        agora = time.monotonic()
+        if self._ult_erro_interno[0] == msg and agora - self._ult_erro_interno[1] < 60:
+            return                              # o mesmo erro repetido: registra no máximo 1 vez por minuto
+        self._ult_erro_interno = (msg, agora)
         try:
-            while True:
-                tipo, val = self.atalhos.fila.get_nowait()
-                if tipo == "erro":
-                    self.log(val)
-                elif val == 1:
-                    self.alternar_ativo(not self.motor.ativo)
-                elif val == 2:
-                    self.rodar_fluxo()
-                elif val == 3:
-                    self.mostrar()
-        except queue.Empty:
-            pass
-        self._vigiar_janela()
-        self.r.after(50, self._processar_fila)
+            self.log(msg)                       # vai para a tela e para o arquivo
+        except Exception:
+            self._gravar_log(msg)
+        if tb:
+            self._gravar_log("".join(traceback.format_tb(tb)).rstrip())
 
     def na_tela(self, fn):
         self.fila.put(("chamar", fn))
@@ -154,6 +183,7 @@ class App(Telas):
         no_fim = not t.winfo_ismapped() or t.yview()[1] >= 0.999
         baixo = m.lower()
         tag = next((tag for tag, _, chaves in self.CORES_LOG if any(k in baixo for k in chaves)), "")
+        self._gravar_log(m.rstrip())
         t.configure(state="normal")
         t.insert("end", time.strftime("%H:%M:%S") + " ", "hora")
         t.insert("end", m.strip() if not m.startswith("   ") else "  " + m.strip(), tag)
@@ -164,6 +194,23 @@ class App(Telas):
         t.configure(state="disabled")
         if no_fim:
             t.see("end")
+
+    def _gravar_log(self, linha):
+        """Também grava o log em logs\\noctis-AAAA-MM-DD.log (ficam os 7 dias mais recentes), para consultar depois."""
+        try:
+            dia = time.strftime("%Y-%m-%d")
+            if dia != self._dia_log:
+                if self._arq_log:
+                    self._arq_log.close()
+                pasta = os.path.join(PASTA, "logs")
+                os.makedirs(pasta, exist_ok=True)
+                self._arq_log = open(os.path.join(pasta, f"noctis-{dia}.log"), "a", encoding="utf-8", buffering=1)
+                self._dia_log = dia
+                for velho in sorted(f for f in os.listdir(pasta) if f.startswith("noctis-"))[:-7]:
+                    os.remove(os.path.join(pasta, velho))
+            self._arq_log.write(time.strftime("%H:%M:%S ") + linha + "\n")
+        except OSError:
+            pass
 
     def _copiar_log(self):
         self.r.clipboard_clear()
@@ -227,6 +274,9 @@ class App(Telas):
 
     def sair(self):
         self.motor.parar()
+        if self._arq_log:
+            self._arq_log.close()
+            self._arq_log = None
         self.r.destroy()
 
     # ============================================================ painel

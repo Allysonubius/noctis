@@ -41,6 +41,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar o .exe' }
 # o Windows deixa renomear um .exe em uso: a versão aberta continua rodando até ser fechada
 $anterior = Join-Path $raiz 'Noctis.anterior.exe'
 Remove-Item $anterior -Force -ErrorAction SilentlyContinue
-if (Test-Path $exe) { Rename-Item $exe 'Noctis.anterior.exe' }
+Get-ChildItem $raiz -Filter 'Noctis.anterior-*.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
+# o anterior ainda aberto não pode ser apagado: guarda o atual com outro nome
+$nome = if (Test-Path $anterior) { "Noctis.anterior-$(Get-Date -Format 'yyyyMMdd-HHmmss').exe" } else { 'Noctis.anterior.exe' }
+if (Test-Path $exe) { Rename-Item $exe $nome }
 Copy-Item (Join-Path $saida 'Noctis.exe') $exe -Force
 Write-Host "Pronto: $exe"

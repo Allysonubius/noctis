@@ -65,7 +65,7 @@ class Configuracao:
     HkRodar: str = "F9"
     HkConfig: str = "F10"
     TeclaBase: str = "1"         # tecla que leva à base (usada pelo passo "base")
-    EsperaBase: int = 5000       # depois de teleportar e chegar na base, espera isso antes de seguir o fluxo (ms)
+    EsperaBase: int = 10000      # depois de teleportar e chegar na base, espera isso antes de seguir o fluxo (ms)
     ImagemBase: str = "base.png"  # árvore verde: base, zona segura; vazio = não confere
     ImagemHostil: str = "hostil.png"  # mesma árvore, dourada: mapa hostil
     ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
@@ -131,7 +131,7 @@ def preparar_dados():
     _copiar_faltantes(PADRAO)
 
 
-VERSAO_DADOS = 5
+VERSAO_DADOS = 6
 
 
 def atualizar_config(c):
@@ -157,6 +157,8 @@ def atualizar_config(c):
                 f.Gatilho = "incursao.png,ir_boss.png"
     if c.Versao < 5 and c.EsperaBase == 0:
         c.EsperaBase = 5000              # espera 5 s na base depois de teleportar; um valor escolhido por você é mantido
+    if c.Versao < 6 and c.EsperaBase == 5000:
+        c.EsperaBase = 10000             # passou para 10 s; um valor escolhido por você é mantido
     c.Versao = VERSAO_DADOS
     return True
 

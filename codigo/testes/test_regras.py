@@ -301,6 +301,13 @@ def zona_segura():
     assert 11 <= t["clique menu.png"] - t["tecla 1"] <= 12.5 and any("esperou 5 s" in x for _, x in r), t
     print(f"  ok  teleportou: esperou 5 s na base (menu {t['clique menu.png'] - t['tecla 1']:.1f} s depois do 1)")
 
+    # padrão novo: espera 10 s na base
+    assert config.Configuracao().EsperaBase == 10000
+    r = simular(motor, {**base, "espera_base": 10000, "tela": {"bandeira.png", "suporte_ativo.png"}})
+    t = {x: i for i, x in r if not x.startswith("log ")}
+    assert 16 <= t["clique menu.png"] - t["tecla 1"] <= 17.5 and any("esperou 10 s" in x for _, x in r), t
+    print(f"  ok  teleportou: esperou 10 s na base (menu {t['clique menu.png'] - t['tecla 1']:.1f} s depois do 1)")
+
     # já estava na base: não teleporta e não espera
     r = simular(motor, {**base, "espera_base": 5000, "tela": {"base.png", "bandeira.png", "suporte_ativo.png"} | MENUS,
                         "agenda": {10: ((), {"suporte_ativo.png"})}})
@@ -375,10 +382,13 @@ def suporte_ativo():
 
     # voltar para o jogo não dispara nada no primeiro segundo; a config antiga perde as esperas fixas
     c = config.Configuracao(EsperaBase=15000, Fluxos=[config.Fluxo("Suporte", Cooldown=20000, Passos=["clicar|menu.png"])])
-    assert config.atualizar_config(c) and c.EsperaBase == 5000 and c.Fluxos[-1].Cooldown == 0 and not config.atualizar_config(c)
+    assert config.atualizar_config(c) and c.EsperaBase == 10000 and c.Fluxos[-1].Cooldown == 0 and not config.atualizar_config(c)
     c = config.Configuracao(EsperaBase=3000)
     config.atualizar_config(c)
     assert c.EsperaBase == 3000
+    c = config.Configuracao(Versao=5, EsperaBase=5000)
+    config.atualizar_config(c)
+    assert c.EsperaBase == 10000
     c = config.Configuracao(Versao=2, Fluxos=[config.Fluxo("Mapa", Cooldown=700), config.Fluxo("Morte")])
     config.atualizar_config(c)
     assert [f.Nome for f in c.Fluxos] == ["Boss", "Mapa", "Morte"] and c.Fluxos[1].Cooldown == 700

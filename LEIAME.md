@@ -37,7 +37,7 @@ Clique em **Salvar** para gravar o que mudou em Regras e Ajustes.
 
 Regras fixas, que valem com qualquer configuração:
 
-1. Trocar de mapa é sempre: tecla da base, espera chegar, espera mais 5 s na base (Ajustes), recolher lápides, próximo mapa.
+1. Trocar de mapa é sempre: tecla da base, espera chegar, espera mais 10 s na base (Ajustes), recolher lápides, próximo mapa.
    Se já estava na base, não teleporta e segue sem esperar.
 2. O mapa muda a cada teleporte, na ordem da lista do passo `rodizio`.
    Se o mapa da vez não estiver na tela (já selecionado, por exemplo), escolhe o próximo da lista em vez de dar erro.
@@ -84,6 +84,7 @@ Formato `tipo|valor|tempo em ms`. O tempo é opcional.
 Configuração, contador de teleportes e imagens ficam em `%APPDATA%\Noctis`.
 Na primeira abertura, o Noctis copia os dados de `%APPDATA%\Bandeira`, sem apagar os antigos.
 A cada erro, a tela do jogo é guardada na subpasta `erros` (só neste PC, as 20 mais recentes).
+O log também é gravado em `logs\noctis-AAAA-MM-DD.log` (os 7 dias mais recentes), para consultar depois de fechar.
 Se houver um `config.json` ao lado do `.exe`, ele usa aquela pasta (modo portátil).
 
 ## Código

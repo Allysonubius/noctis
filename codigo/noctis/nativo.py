@@ -117,18 +117,23 @@ class BITMAPINFOHEADER(C.Structure):
 def capturar(x, y, w, h):
     """Retângulo da tela (pixels físicos) como imagem BGR numpy."""
     w, h = max(1, int(w)), max(1, int(h))
+    buf = np.zeros((h, w, 4), np.uint8)    # tela bloqueada/UAC: a cópia falha e o quadro fica preto
     hdc = GetDC(None)
     mem = CreateCompatibleDC(hdc)
     bmp = CreateCompatibleBitmap(hdc, w, h)
-    antigo = SelectObject(mem, bmp)
-    BitBlt(mem, 0, 0, w, h, hdc, int(x), int(y), SRCCOPY)
-    SelectObject(mem, antigo)
-    bmi = BITMAPINFOHEADER(40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
-    buf = np.empty((h, w, 4), np.uint8)
-    GetDIBits(hdc, bmp, 0, h, buf.ctypes.data, C.addressof(bmi), 0)
-    DeleteObject(bmp)
-    DeleteDC(mem)
-    ReleaseDC(None, hdc)
+    try:                                    # libera os objetos do Windows mesmo se algo falhar no meio
+        antigo = SelectObject(mem, bmp)
+        BitBlt(mem, 0, 0, w, h, hdc, int(x), int(y), SRCCOPY)
+        SelectObject(mem, antigo)
+        bmi = BITMAPINFOHEADER(40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+        GetDIBits(hdc, bmp, 0, h, buf.ctypes.data, C.addressof(bmi), 0)
+    finally:
+        if bmp:
+            DeleteObject(bmp)
+        if mem:
+            DeleteDC(mem)
+        if hdc:
+            ReleaseDC(None, hdc)
     return np.ascontiguousarray(buf[:, :, :3])
 
 
