@@ -307,6 +307,13 @@ def zona_segura():
     assert "tecla 1" not in so_acoes(r) and not any("esperou" in x for _, x in r), r
     print("  ok  já estava na base: segue sem esperar")
 
+    # o mapa da vez não aparece (já selecionado, com outra cor): escolhe o próximo sem voltar à base (falha das 10:39)
+    r = simular(motor, {**base, "tela": {"hostil.png", "suporte_ativo.png"} | MENUS, "nunca": {"mapa_vale.png"},
+                        "agenda": {10: ((), {"suporte_ativo.png"})}}, 40)
+    a = so_acoes(r)
+    assert a == [*caminho, "clique mapa_habitacoes.png", "clique executar.png"] and not any("recuperação" in x for _, x in r), a
+    print("  ok  mapa da vez não está na tela: escolhe outro e segue")
+
     # o teleporte é cortado 2 vezes (atacado no mapa hostil): aperta de novo até sair (falha das 09:51 e 09:56)
     r = simular(motor, {**base, "viagem": 3, "teclas_perdidas": 2, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"}}, 60)
     t = [i for i, x in r if x == "tecla 1"]

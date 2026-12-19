@@ -40,6 +40,7 @@ Regras fixas, que valem com qualquer configuração:
 1. Trocar de mapa é sempre: tecla da base, espera chegar, espera mais 5 s na base (Ajustes), recolher lápides, próximo mapa.
    Se já estava na base, não teleporta e segue sem esperar.
 2. O mapa muda a cada teleporte, na ordem da lista do passo `rodizio`.
+   Se o mapa da vez não estiver na tela (já selecionado, por exemplo), escolhe o próximo da lista em vez de dar erro.
 3. Qualquer erro leva à troca de mapa.
 4. Se o suporte sair sozinho, ele é reativado no mesmo mapa, sem ir à base. Carregamento ou janela por cima não conta
    como saída, a não ser que dure mais de 30 s. Se a faixa estiver na tela, nenhum fluxo de erro começa.

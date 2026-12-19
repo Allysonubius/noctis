@@ -19,6 +19,7 @@ FOCO_MS = 1_000         # ao voltar o foco do jogo, espera a tela firmar antes d
 PARADO_MS = 120         # a imagem precisa ficar parada por isso antes do clique (menus deslizam ao abrir)
 PARADO_MAX_MS = 1500    # se nunca parar (ícone animado), clica na posição mais recente
 
+OUTRO_MAPA_MS = 1_500    # o mapa da vez faltou: procura cada um dos outros por esse tempo (a lista já está aberta)
 CHEGAR_BASE_MS = 20_000  # depois de apertar a tecla da base, espera até isso a árvore da base aparecer
 REAPERTAR_MS = 5_000     # ainda no mapa hostil 5 s depois de apertar: o teleporte foi cortado, aperta de novo (chegar leva 2-4 s)
 
@@ -981,14 +982,24 @@ class Motor:
         if tipo == "rodizio":
             # mapa da vez pelo contador de teleportes (com @tp/1 troca a cada teleporte)
             alvo, i, n, cada, cont = alvo_rodizio(valor, self.contadores)
-            total = len(ler_rodizio(valor)[0])
+            imagens = ler_rodizio(valor)[0]
+            total = len(imagens)
             r = self._clicar_imagem("clicar", alvo, tmo, hwnd, silencioso=True)
             if r is True:
                 if self._reativando:
                     self.log(f"   escolheu o mesmo mapa {rotulo(alvo)} ({i + 1}/{total})")
                 else:
                     self.log(f"   trocou para o mapa {rotulo(alvo)} ({i + 1}/{total})")
-            return bool(r)
+                return True
+            # REGRA: o mapa da vez não está na tela (ex.: já selecionado, com a borda laranja): escolhe outro da lista
+            for k in range(1, total):
+                if self._interrompido_por or self._abortar:
+                    return False
+                j = (i + k) % total
+                if self._clicar_imagem("clicar", imagens[j], OUTRO_MAPA_MS, hwnd, silencioso=True) is True:
+                    self.log(f"   não achou {rotulo(alvo)}: escolheu o mapa {rotulo(imagens[j])} ({j + 1}/{total})")
+                    return True
+            return False
         if tipo == "fluxo":
             if profundidade >= 3:
                 self.log("   ✖ encadeamento de fluxos profundo demais")
