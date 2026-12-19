@@ -21,7 +21,8 @@ PARADO_MAX_MS = 1500    # se nunca parar (ícone animado), clica na posição ma
 
 OUTRO_MAPA_MS = 1_500    # o mapa da vez faltou: procura cada um dos outros por esse tempo (a lista já está aberta)
 CHEGAR_BASE_MS = 20_000  # depois de apertar a tecla da base, espera até isso a árvore da base aparecer
-REAPERTAR_MS = 5_000     # ainda no mapa hostil 5 s depois de apertar: o teleporte foi cortado, aperta de novo (chegar leva 2-4 s)
+REAPERTAR_MS = 4_000     # ainda no mapa hostil 4 s depois de apertar: o teleporte foi cortado (CC/ataque), aperta de novo (chegar leva 2-3,7 s)
+FUGA_MAX_MS = 120_000    # com a árvore dourada na tela, insiste no teleporte até isso; não segue o fluxo dentro do mapa hostil
 
 BOSS_OLHAR_MS = 1_000    # confere o ícone do boss 1x por segundo
 BOSS_SUMIU_MS = 60_000   # só conta como um novo boss se o ícone ficou fora da tela por 1 min
@@ -718,7 +719,8 @@ class Motor:
 
     def _ir_para_base(self, hwnd):
         """Aperta a tecla da base e espera chegar. Se já estiver na base, não aperta. Se continuar no mapa hostil,
-        o teleporte foi cortado (ataque, atordoamento): aperta de novo. False só se foi interrompido ou a tecla é inválida."""
+        o teleporte foi cortado (ataque, CC): aperta de novo até sair. False se foi interrompido, a tecla é inválida
+        ou continuou preso no mapa hostil (a recuperação tenta de novo)."""
         c = self.cfg
         conferir = self.confere_base()
         zona = self.zona_agora(hwnd)
@@ -749,13 +751,16 @@ class Motor:
             return True
         # REGRA: a caminho da base, o caixão ainda vale como morte (só depois de chegar ele vira lápide a recolher)
         self._a_salvo = True                   # já está fugindo: não recomeça a fuga no caminho
-        inicio = apertou = agora_ms()
+        inicio = apertou = ultimo_hostil = agora_ms()
         apertos = 1
-        while agora_ms() - inicio < CHEGAR_BASE_MS:
+        # REGRA: sem ver a árvore (carregando) desiste em 20 s; vendo a árvore dourada (CC, ataque) insiste até sair
+        while agora_ms() - inicio < CHEGAR_BASE_MS or (agora_ms() - ultimo_hostil < 1_000 and agora_ms() - inicio < FUGA_MAX_MS):
             h = self.jogo_em_foco() or hwnd
             if not self._pode_seguir(h):
                 return False
             zona = self.zona_agora(h)
+            if zona == "hostil":
+                ultimo_hostil = agora_ms()
             if zona == "segura":
                 self._na_base = True
                 self.log(f"   chegou na base ({(agora_ms() - inicio) / 1000:.1f} s)")
@@ -767,6 +772,10 @@ class Motor:
                 apertou, apertos = agora_ms(), apertos + 1
                 self.log(f"   ainda no mapa: apertou {c.TeclaBase} de novo ({apertos}ª vez)")
             time.sleep(0.1)
+        if agora_ms() - ultimo_hostil < 1_000:
+            # continua preso no mapa hostil: não abre o menu aqui; a recuperação aperta o 1 de novo
+            self.log(f"   ✖ continua no mapa hostil depois de {apertos} teleportes em {(agora_ms() - inicio) // 1000} s")
+            return False
         self._na_base = True
         self.log(f"   ⚠ não viu a árvore da base em {CHEGAR_BASE_MS // 1000} s: seguindo o fluxo mesmo assim")
         return True

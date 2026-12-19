@@ -32,7 +32,7 @@ Clique em **Salvar** para gravar o que mudou em Regras e Ajustes.
 | Prioridade | Fluxo | Dispara quando | Faz |
 |---|---|---|---|
 | 1 | Morte | "Reviver na Base" ou o caixão aparece | caixão, Recuperar, Confirmar, até não sobrar lápide |
-| 2 | Mapa | a bandeira aparece | clica na bandeira e roda o Suporte |
+| 2 | Mapa | a bandeira aparece no radar | não clica nela: aperta 1 e roda o Suporte |
 | 3 | Suporte | a faixa "Modo de Suporte" falta por 5 s, com o botão de menu na tela | menu, Modo de Suporte, 5, mapa, Executar, confere a faixa |
 
 Regras fixas, que valem com qualquer configuração:
@@ -49,7 +49,8 @@ Regras fixas, que valem com qualquer configuração:
    - gente no mapa é ignorada, então ele não fica apertando a tecla da base;
    - o suporte continua sendo conferido e é reativado se sair;
    - ao fugir, ele aperta a tecla, espera a árvore aparecer (até 20 s) e segue o fluxo. Se já estiver lá, não aperta.
-     Se a árvore dourada continuar na tela (teleporte cortado por ataque), aperta de novo a cada 5 s.
+     Se a árvore dourada continuar na tela (teleporte cortado por ataque ou CC), aperta de novo a cada 4 s e insiste
+     por até 2 min, sem abrir o menu dentro do mapa hostil. Na fuga, a bandeira só confirma que há alguém no radar: não clica nela, aperta 1 na hora.
      Morrer no caminho é percebido pelo caixão, e a Morte assume na hora.
 7. No boss: o ícone **vermelho**, "Incursionando" (`boss.png`), diz que já está nele. Por 9 min (Ajustes) nenhum outro fluxo
    roda: não foge, não reativa o suporte, não troca de mapa e não vai à base por erro. Só a Morte continua. O tempo conta

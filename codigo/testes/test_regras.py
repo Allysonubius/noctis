@@ -33,7 +33,7 @@ from noctis import config, motor, nativo as N, passos, visao
 FORA = {"_ler_ini", "_importar_ini", "preparar_dados", "carregar_config"}
 # mudadas de propósito pelas regras da zona segura (a árvore da base) e do suporte já ativo
 ALTERADAS = {"Configuracao", "Motor.ativo", "Motor.__init__", "Motor._tick", "Motor._quem_interrompe", "Motor.executar", "Motor._passo",
-             "Motor._rodar", "Motor.ver_gatilho", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
+             "Motor._rodar", "Motor.ver_gatilho", "fluxos_padrao", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
 CONSTANTES = {"AUSENTE_MS", "PARADO_MS", "PARADO_MAX_MS", "TIPOS_IMAGEM", "ESCALAS", "NOMES_MAPAS"}
 
 
@@ -131,6 +131,9 @@ def simular(mod, cenario, segundos=60):
             cenario["teclas_perdidas"] -= 1
             return True
         tela.discard("suporte_ativo.png")        # ir para a base desliga o suporte
+        tela.discard("bandeira.png")             # saiu do mapa: o radar não mostra mais quem estava lá
+        if "viagem" not in cenario:
+            tela.update(MENUS - falha)
         if "viagem" in cenario and not viagem:     # apertar de novo durante a viagem não a recomeça
             viagem[:] = [rel.t + cenario["viagem"]]
         return True
@@ -255,7 +258,7 @@ def zona_segura():
     # foge uma vez, espera chegar e segue o fluxo, mesmo com gente aparecendo no mapa o tempo todo
     r = simular(motor, {**base, "tela": {"bandeira.png", "suporte_ativo.png"}})
     a = so_acoes(r)
-    assert a == ["clique bandeira.png", "tecla 1", *caminho, "clique mapa_vale.png", "clique executar.png"], a
+    assert a == ["tecla 1", *caminho, "clique mapa_vale.png", "clique executar.png"], a
     t = {x: i for i, x in r if not x.startswith("log ")}
     assert t["clique menu.png"] - t["tecla 1"] >= 6, "abriu o menu antes de chegar na base"
     print("  ok  foge com gente na base: aperta 1 uma vez, espera chegar e segue")
@@ -284,7 +287,7 @@ def zona_segura():
     # morrer a caminho da base continua tendo prioridade
     a = so_acoes(simular(motor, {**base, "tela": {"bandeira.png", "suporte_ativo.png"},
                                  "agenda": {3: ({"reviver.png", "caixao.png"}, ())}}))
-    assert a[:5] == ["clique bandeira.png", "tecla 1", "clique caixao.png", "clique recuperar.png", "clique confirmar.png"], a
+    assert a[:4] == ["tecla 1", "clique caixao.png", "clique recuperar.png", "clique confirmar.png"], a
     assert a[-1] == "clique executar.png" and a.count("tecla 1") <= 2, a
     print("  ok  morreu a caminho da base: a Morte assume")
 
@@ -324,9 +327,36 @@ def zona_segura():
     # o teleporte é cortado 2 vezes (atacado no mapa hostil): aperta de novo até sair (falha das 09:51 e 09:56)
     r = simular(motor, {**base, "viagem": 3, "teclas_perdidas": 2, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"}}, 60)
     t = [i for i, x in r if x == "tecla 1"]
-    assert len(t) == 3 and 4.9 <= t[1] - t[0] <= 5.5 and 4.9 <= t[2] - t[1] <= 5.5, t
+    assert len(t) == 3 and 3.9 <= t[1] - t[0] <= 4.5 and 3.9 <= t[2] - t[1] <= 4.5, t
     assert so_acoes(r)[-1] == "clique executar.png", so_acoes(r)
     print(f"  ok  teleporte cortado: apertou 1 de novo aos {t[1] - t[0]:.0f} s e aos {t[2] - t[0]:.0f} s e chegou")
+
+    # CC por 30 s na zona hostil: não desiste em 20 s nem abre o menu no mapa; insiste até teleportar
+    r = simular(motor, {**base, "viagem": 3, "teclas_perdidas": 7, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"}}, 90)
+    t = [i for i, x in r if x == "tecla 1"]
+    a = so_acoes(r)
+    assert len(t) == 8 and not any("mesmo assim" in x for _, x in r), (t, r)
+    assert a.index("clique menu.png") > a.index("tecla 1") and r[[x for _, x in r].index("clique menu.png")][0] > t[-1], a
+    print(f"  ok  CC na zona hostil: apertou 1 {len(t)} vezes em {t[-1] - t[0]:.0f} s e só abriu o menu na base")
+
+    # preso de vez no mapa hostil: não abre o menu lá dentro
+    r = simular(motor, {**base, "teclas_perdidas": 999, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"}}, 150)
+    a = so_acoes(r)
+    i = next((k for k, (_, x) in enumerate(r) if "continua no mapa hostil" in x), None)
+    assert i is not None, r[-20:]
+    assert "clique menu.png" not in [x for _, x in r[:i]], a
+    print("   ", r[i][1].removeprefix("log ").strip())
+    print("  ok  preso no mapa hostil: não abre o menu lá, tenta de novo pela recuperação")
+
+    # fuga: a bandeira só confirma que há alguém no radar: não clica nela, aperta 1 na hora
+    r = simular(motor, {**base, "tela": {"suporte_ativo.png", "hostil.png"} | MENUS, "agenda": {5: ({"bandeira.png"}, ())}}, 20)
+    t = {x: i for i, x in reversed(r) if not x.startswith("log ")}
+    assert t["tecla 1"] - 5 < 0.3 and "clique bandeira.png" not in t, t
+    print(f"  ok  fuga: não clicou na bandeira e apertou 1 {t['tecla 1'] - 5:.2f} s depois dela aparecer")
+    c = config.Configuracao(Versao=6, Fluxos=[config.Fluxo("Mapa", Gatilho="bandeira.png",
+                                                           Passos=["clicaropc|bandeira.png", "tecla|1", "fluxo|Suporte"])])
+    config.atualizar_config(c)
+    assert c.Fluxos[0].Passos == ["tecla|1", "fluxo|Suporte"], c.Fluxos[0].Passos
 
     # morre enquanto o teleporte não sai: a Morte assume na hora, sem esperar os 20 s
     r = simular(motor, {**base, "teclas_perdidas": 99, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"},
@@ -552,7 +582,7 @@ def zona_hostil():
     # boss + árvore dourada + gente: foge, espera a base e troca de mapa
     r = simular(motor, {**c, "viagem": 3, "tela": ativo | {"hostil.png", "boss.png"}, "agenda": {10: ({"bandeira.png"}, ())}})
     a = so_acoes(r)
-    assert a == ["clique bandeira.png", "tecla 1", *troca_de_mapa], a
+    assert a == ["tecla 1", *troca_de_mapa], a
     t = {x: i for i, x in r if not x.startswith("log ")}
     assert t["tecla 1"] < 12 and t["clique menu.png"] - t["tecla 1"] >= 3, t
     print("  ok  boss + árvore dourada + gente: foge normalmente")

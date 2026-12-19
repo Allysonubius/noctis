@@ -91,7 +91,7 @@ def fluxos_padrao():
         Fluxo("Morte", True, "reviver.png", False, 0, 0,
               ["clicar|reviver.png", "clicar|caixao.png|6000", "clicar|recuperar.png|3000", "clicar|confirmar.png|3000"]),
         Fluxo("Mapa", True, "bandeira.png", False, 0, 0,
-              ["clicaropc|bandeira.png", "fluxo|Suporte"]),
+              ["fluxo|Suporte"]),
         Fluxo("Suporte", True, "suporte_ativo.png", True, 0, 0,
               ["base|0", "clicar|menu.png|20000", "clicar|suporte.png|3000", "clicar|cinco.png|3000",
                "rodizio|mapa_vale.png,mapa_habitacoes.png,mapa_pedreira.png@tp/1|3000",
@@ -131,7 +131,7 @@ def preparar_dados():
     _copiar_faltantes(PADRAO)
 
 
-VERSAO_DADOS = 6
+VERSAO_DADOS = 7
 
 
 def atualizar_config(c):
@@ -159,6 +159,14 @@ def atualizar_config(c):
         c.EsperaBase = 5000              # espera 5 s na base depois de teleportar; um valor escolhido por você é mantido
     if c.Versao < 6 and c.EsperaBase == 5000:
         c.EsperaBase = 10000             # passou para 10 s; um valor escolhido por você é mantido
+    if c.Versao < 7:
+        # o gatilho da fuga (bandeira no radar) só confirma que há alguém: não é para clicar nele, é para teleportar
+        for f in c.Fluxos:
+            gatilho = {g.strip().lower() for g in f.Gatilho.split(",") if g.strip()}
+            if f.Negar or not gatilho or not any(s.split("|")[0].strip().lower() == "fluxo" for s in f.Passos):
+                continue
+            f.Passos = [s for s in f.Passos if not (s.split("|")[0].strip().lower() in ("clicar", "clicaropc")
+                                                     and len(s.split("|")) > 1 and s.split("|")[1].strip().lower() in gatilho)]
     c.Versao = VERSAO_DADOS
     return True
 
