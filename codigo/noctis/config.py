@@ -65,12 +65,12 @@ class Configuracao:
     HkRodar: str = "F9"
     HkConfig: str = "F10"
     TeclaBase: str = "1"         # tecla que leva à base (usada pelo passo "base")
-    EsperaBase: int = 0          # espera na base depois de apertar a tecla, antes de trocar de mapa (ms)
+    EsperaBase: int = 5000       # depois de teleportar e chegar na base, espera isso antes de seguir o fluxo (ms)
     ImagemBase: str = "base.png"  # árvore verde: base, zona segura; vazio = não confere
     ImagemHostil: str = "hostil.png"  # mesma árvore, dourada: mapa hostil
     ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
     RadarMs: int = 5000          # ao chegar no mapa, espera o radar atualizar antes de poder fugir (0 = desligado)
-    BossSegundos: int = 240      # quando o ícone aparece, não teleporta por esse tempo (0 = desligado)
+    BossSegundos: int = 540      # no boss, nenhum outro fluxo roda por esse tempo, fora a Morte (0 = desligado)
     Versao: int = 0              # versão dos dados (ver atualizar_config)
     Fluxos: list = field(default_factory=list)
 
@@ -82,7 +82,7 @@ class Configuracao:
 
 
 def fluxo_boss():
-    return Fluxo("Boss", True, "incursao.png", False, 5000, 0, ["boss|incursao.png|3000"])
+    return Fluxo("Boss", True, "incursao.png,ir_boss.png", False, 5000, 0, ["boss|incursao.png|3000"])
 
 
 def fluxos_padrao():
@@ -131,7 +131,7 @@ def preparar_dados():
     _copiar_faltantes(PADRAO)
 
 
-VERSAO_DADOS = 3
+VERSAO_DADOS = 5
 
 
 def atualizar_config(c):
@@ -149,6 +149,14 @@ def atualizar_config(c):
         # a Incursão vem antes da fuga, mas depois da Morte se ela for a primeira
         primeiro_e_morte = bool(c.Fluxos) and c.Fluxos[0].Nome.lower() == "morte"
         c.Fluxos.insert(1 if primeiro_e_morte else 0, fluxo_boss())
+    if c.Versao < 4:
+        if c.BossSegundos == 240:        # o padrão antigo; um valor escolhido por você é mantido
+            c.BossSegundos = 540
+        for f in c.Fluxos:
+            if f.Gatilho.strip() == "incursao.png":
+                f.Gatilho = "incursao.png,ir_boss.png"
+    if c.Versao < 5 and c.EsperaBase == 0:
+        c.EsperaBase = 5000              # espera 5 s na base depois de teleportar; um valor escolhido por você é mantido
     c.Versao = VERSAO_DADOS
     return True
 

@@ -27,9 +27,10 @@ PARA_QUE = {
     "confirmar": "botão Confirmar (fim da recuperação)",
     "bandeira": "bandeirinha vermelha no mapa: alguém perto, foge (1 + troca)",
     "base": "árvore VERDE: base, zona segura. Ignora gente no mapa e não aperta a tecla da base de novo",
-    "hostil": "árvore DOURADA: mapa hostil. Pode fugir mesmo no horário de boss, porque não está onde ele nasce",
-    "boss": "ícone do horário de boss: quando aparece, não teleporta pelo tempo definido em Ajustes",
-    "incursao": "botão da Incursão: quando aparece, clica para ir ao boss",
+    "hostil": "árvore DOURADA: mapa hostil. Pode fugir mesmo com o tempo do boss contando, porque não está onde ele nasce",
+    "boss": "ícone VERMELHO (Incursionando): já está no boss. Fica até acabar o tempo definido em Ajustes",
+    "incursao": "ícone BRANCO (Incursão): fora do boss. Clica para ir",
+    "ir_boss": "ícone BRANCO do boss, sem o texto: fora do boss. Clica para ir",
     "menu": "botão ≡ do menu: recorte o ícone INTEIRO, não só uma barrinha",
     "suporte": "opção \"Modo de Suporte\" dentro do menu",
     "cinco": "botão 5 dentro do Modo de Suporte",
@@ -58,7 +59,7 @@ AJUDA_PASSO = ("tecla|1   (Space, Enter, F5, Numpad1...)\n"
                "contar|tp   (conta um teleporte)\n"
                "rodizio|a.png,b.png,c.png@tp/1   (clica na imagem da vez;\n"
                "      troca a cada teleporte)\n"
-               "boss|incursao.png|3000   (clica e começa a pausa do boss)\n"
+               "boss|incursao.png|3000   (clica e começa a espera do boss)\n"
                "clicarxy|100,200")
 
 
@@ -518,7 +519,7 @@ class App(Telas):
         if self.cfg.ImagemHostil:
             out.append(("Zonas", "hostil", self.cfg.ImagemHostil, "zona", -1, 0))
         if self.cfg.ImagemBoss:
-            out.append(("Horário de boss", "não teleporta", self.cfg.ImagemBoss, "boss", -1, 0))
+            out.append(("Horário de boss", "já está no boss: fica", self.cfg.ImagemBoss, "boss", -1, 0))
         return out
 
     def _atualizar_imagens(self):

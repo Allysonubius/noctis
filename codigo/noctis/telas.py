@@ -256,8 +256,8 @@ class Telas:
         ttk.Label(p, text="Tempos e precisão", style="Titulo.TLabel").grid(row=3, column=0, sticky="w", pady=(10, 2))
         self.v_num = {}
         campos = (("RadarMs", "Espera do radar ao chegar no mapa (ms)", 0, 60_000, 500),
-                  ("BossSegundos", "Pausa no boss (segundos)", 0, 3600, 30),
-                  ("EsperaBase", "Espera na base (ms)", 0, 120_000, 1000), ("Precisao", "Precisão mínima (%)", 30, 100, 1),
+                  ("BossSegundos", "Tempo no boss (segundos)", 0, 3600, 30),
+                  ("EsperaBase", "Espera na base após teleportar (ms)", 0, 120_000, 1000), ("Precisao", "Precisão mínima (%)", 30, 100, 1),
                   ("Intervalo", "Intervalo de busca (ms)", 10, 5000, 10), ("Timeout", "Procurar imagem por (ms)", 100, 120_000, 100),
                   ("DuracaoTecla", "Tecla pressionada (ms)", 1, 1000, 5), ("AtrasoTecla", "Pausa após tecla (ms)", 0, 2000, 5),
                   ("AtrasoClique", "Pausa do clique (ms)", 0, 2000, 5))

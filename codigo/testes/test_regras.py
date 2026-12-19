@@ -4,7 +4,7 @@
 2) sem a imagem da base, os dois motores fazem as mesmas ações, na mesma ordem;
 3) com a imagem da base, vale a regra da zona segura;
 4) com o suporte ativo, nenhum fluxo de erro começa;
-5) no horário de boss, nada teleporta; a Incursão leva ao boss;
+5) no boss, nenhum outro fluxo roda até o tempo acabar; a Incursão (ícone branco) leva ao boss;
 6) a árvore verde (zona segura) e a dourada (hostil) não se confundem;
 7) ao chegar no mapa, espera o radar atualizar antes de poder fugir.
 
@@ -33,7 +33,7 @@ from noctis import config, motor, nativo as N, passos, visao
 FORA = {"_ler_ini", "_importar_ini", "preparar_dados", "carregar_config"}
 # mudadas de propósito pelas regras da zona segura (a árvore da base) e do suporte já ativo
 ALTERADAS = {"Configuracao", "Motor.ativo", "Motor.__init__", "Motor._tick", "Motor._quem_interrompe", "Motor.executar", "Motor._passo",
-             "Motor._rodar", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
+             "Motor._rodar", "Motor.ver_gatilho", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
 CONSTANTES = {"AUSENTE_MS", "PARADO_MS", "PARADO_MAX_MS", "TIPOS_IMAGEM", "ESCALAS", "NOMES_MAPAS"}
 
 
@@ -127,8 +127,11 @@ def simular(mod, cenario, segundos=60):
 
     def tecla(nome, ms=30):
         registrar("tecla " + nome)
+        if cenario.get("teclas_perdidas", 0) > 0:   # o teleporte foi cortado: continua no mapa
+            cenario["teclas_perdidas"] -= 1
+            return True
         tela.discard("suporte_ativo.png")        # ir para a base desliga o suporte
-        if "viagem" in cenario:
+        if "viagem" in cenario and not viagem:     # apertar de novo durante a viagem não a recomeça
             viagem[:] = [rel.t + cenario["viagem"]]
         return True
 
@@ -141,6 +144,8 @@ def simular(mod, cenario, segundos=60):
     dados["ImagemBase"] = cenario.get("base", "")
     dados["ImagemBoss"] = cenario.get("boss", "")
     dados["RadarMs"] = cenario.get("radar", 0)
+    if "espera_base" in cenario:
+        dados["EsperaBase"] = cenario["espera_base"]
     if cenario.get("incursao"):
         dados["Fluxos"].insert(0, dataclasses.asdict(config.fluxo_boss()))
     de_dict = getattr(mod, "_de_dict", config._de_dict)
@@ -160,6 +165,7 @@ def simular(mod, cenario, segundos=60):
             return "" if not cenario.get("base") else "segura" if "base.png" in tela else "hostil" if "hostil.png" in tela else ""
 
         def _boas(self, nomes): return nomes
+        def _icone_vermelho(self, quadro, x, y, nome, r): return nome == "boss.png"
 
         def _clique(self, x, y):
             nome = self.ultima
@@ -170,7 +176,9 @@ def simular(mod, cenario, segundos=60):
                 return
             if nome == "menu.png":                   # abre ou FECHA o menu
                 tela.symmetric_difference_update({"suporte.png"} - falha)
-            if nome == "incursao.png": tela.difference_update({nome, "suporte_ativo.png"})   # vai para o boss
+            if nome == "incursao.png":               # vai para o boss
+                agenda.append((rel.t - 1000 + cenario.get("carrega", 0), ((), {nome, "suporte_ativo.png"})))
+                agenda.sort(key=lambda a: a[0])
             if nome == "suporte.png": tela.discard(nome); tela.update({"cinco.png"} - falha)
             if nome == "cinco.png": tela.update(MAPAS - falha)
             if nome in MAPAS: tela.update({"executar.png"} - falha)
@@ -287,6 +295,32 @@ def zona_segura():
     assert any("não viu a árvore" in x for _, x in r)
     print("  ok  árvore não reconhecida: avisa e segue o fluxo")
 
+    # teleportou: chega na base em 6 s, espera mais 5 s e só então abre o menu
+    r = simular(motor, {**base, "espera_base": 5000, "tela": {"bandeira.png", "suporte_ativo.png"}})
+    t = {x: i for i, x in r if not x.startswith("log ")}
+    assert 11 <= t["clique menu.png"] - t["tecla 1"] <= 12.5 and any("esperou 5 s" in x for _, x in r), t
+    print(f"  ok  teleportou: esperou 5 s na base (menu {t['clique menu.png'] - t['tecla 1']:.1f} s depois do 1)")
+
+    # já estava na base: não teleporta e não espera
+    r = simular(motor, {**base, "espera_base": 5000, "tela": {"base.png", "bandeira.png", "suporte_ativo.png"} | MENUS,
+                        "agenda": {10: ((), {"suporte_ativo.png"})}})
+    assert "tecla 1" not in so_acoes(r) and not any("esperou" in x for _, x in r), r
+    print("  ok  já estava na base: segue sem esperar")
+
+    # o teleporte é cortado 2 vezes (atacado no mapa hostil): aperta de novo até sair (falha das 09:51 e 09:56)
+    r = simular(motor, {**base, "viagem": 3, "teclas_perdidas": 2, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"}}, 60)
+    t = [i for i, x in r if x == "tecla 1"]
+    assert len(t) == 3 and 4.9 <= t[1] - t[0] <= 5.5 and 4.9 <= t[2] - t[1] <= 5.5, t
+    assert so_acoes(r)[-1] == "clique executar.png", so_acoes(r)
+    print(f"  ok  teleporte cortado: apertou 1 de novo aos {t[1] - t[0]:.0f} s e aos {t[2] - t[0]:.0f} s e chegou")
+
+    # morre enquanto o teleporte não sai: a Morte assume na hora, sem esperar os 20 s
+    r = simular(motor, {**base, "teclas_perdidas": 99, "tela": {"bandeira.png", "suporte_ativo.png", "hostil.png"},
+                        "agenda": {8: ({"caixao.png"}, ())}}, 30)
+    t = next(i for i, x in r if x == "clique caixao.png")
+    assert t < 10, (t, so_acoes(r))
+    print(f"  ok  morreu a caminho da base: percebeu em {t - 8:.1f} s pelo caixão")
+
 
 # ------------------------------------------------------------------ suporte já ativo
 
@@ -334,14 +368,20 @@ def suporte_ativo():
 
     # voltar para o jogo não dispara nada no primeiro segundo; a config antiga perde as esperas fixas
     c = config.Configuracao(EsperaBase=15000, Fluxos=[config.Fluxo("Suporte", Cooldown=20000, Passos=["clicar|menu.png"])])
-    assert config.atualizar_config(c) and c.EsperaBase == 0 and c.Fluxos[-1].Cooldown == 0 and not config.atualizar_config(c)
+    assert config.atualizar_config(c) and c.EsperaBase == 5000 and c.Fluxos[-1].Cooldown == 0 and not config.atualizar_config(c)
     c = config.Configuracao(EsperaBase=3000)
     config.atualizar_config(c)
     assert c.EsperaBase == 3000
     c = config.Configuracao(Versao=2, Fluxos=[config.Fluxo("Mapa", Cooldown=700), config.Fluxo("Morte")])
     config.atualizar_config(c)
     assert [f.Nome for f in c.Fluxos] == ["Boss", "Mapa", "Morte"] and c.Fluxos[1].Cooldown == 700
-    print("  ok  config antiga: tira os 15 s e mantém valores escolhidos por você")
+    c = config.Configuracao(Versao=3, BossSegundos=240, Fluxos=[config.Fluxo("Boss", Gatilho="incursao.png")])
+    config.atualizar_config(c)
+    assert c.BossSegundos == 540 and c.Fluxos[0].Gatilho == "incursao.png,ir_boss.png"
+    c = config.Configuracao(Versao=3, BossSegundos=300)
+    config.atualizar_config(c)
+    assert c.BossSegundos == 300
+    print("  ok  config antiga: tira os 15 s, boss passa a 9 min e mantém valores escolhidos por você")
 
 
 # ------------------------------------------------------------------ horário de boss
@@ -353,39 +393,50 @@ def horario_de_boss():
     def instante(r, acao):
         return next((t for t, x in r if x == acao), None)
 
-    # boss aos 10 s, some aos 20 s; gente no mapa dos 15 s em diante: só foge depois de 4 min
-    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"boss.png"}, ()), 15: ({"bandeira.png"}, ()), 20: ((), {"boss.png"})}}, 300)
+    # ícone vermelho aos 10 s, some aos 20 s; gente no mapa dos 15 s em diante: só foge depois de 9 min
+    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"boss.png"}, ()), 15: ({"bandeira.png"}, ()), 20: ((), {"boss.png"})}}, 600)
     t = instante(r, "tecla 1")
-    assert t and 250 <= t <= 253, (t, so_acoes(r))
+    assert t and 550 <= t <= 553, (t, so_acoes(r))
     print(f"  ok  gente no mapa durante o boss: só fugiu {t - 10:.0f} s depois do ícone")
 
     # ícone e gente no mesmo instante
-    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"boss.png", "bandeira.png"}, ())}}, 200)
+    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"boss.png", "bandeira.png"}, ())}}, 500)
     assert so_acoes(r) == [], so_acoes(r)
     print("  ok  ícone e gente ao mesmo tempo: não foge")
 
     # o ícone fica na tela o tempo todo: o tempo não recomeça
-    r = simular(motor, {**c, "tela": ativo | {"boss.png"}, "agenda": {5: ({"bandeira.png"}, ())}}, 260)
+    r = simular(motor, {**c, "tela": ativo | {"boss.png"}, "agenda": {5: ({"bandeira.png"}, ())}}, 560)
     t = instante(r, "tecla 1")
-    assert t and 239 <= t <= 243, t
-    assert sum("não teleporta por" in x for _, x in r) == 1
-    print("  ok  ícone sempre na tela: conta 4 min uma vez só")
+    assert t and 539 <= t <= 543, t
+    assert sum("fica até acabar" in x for _, x in r) == 1
+    print("  ok  ícone sempre na tela: conta 9 min uma vez só")
 
-    # o suporte sai e dá erro durante o boss: reativa, mas não teleporta
-    r = simular(motor, {**c, "tela": ativo | {"boss.png"}, "nunca": {"cinco.png"}, "agenda": {10: ((), {"suporte_ativo.png"})}}, 100)
-    a = so_acoes(r)
-    assert "clique suporte.png" in a and "tecla 1" not in a, a
-    print("  ok  suporte saiu e deu erro no boss: tenta de novo sem apertar 1")
+    # no boss a árvore é verde e o suporte está desligado: não volta ao mapa até acabar (era a falha das 21:59)
+    r = simular(motor, {**c, "tela": ativo | {"boss.png", "base.png", "bandeira.png"}, "agenda": {10: ((), {"suporte_ativo.png"})}}, 600)
+    t = instante(r, "clique menu.png")
+    assert t and 540 <= t <= 550 and so_acoes(r)[0] == "clique menu.png", (t, so_acoes(r))
+    print("  ok  no boss sem suporte: só volta ao mapa quando o tempo acaba")
+
+    # o ícone vermelho aparece no meio da reativação do suporte: para e fica
+    r = simular(motor, {**c, "tela": MENUS | {"base.png"}, "nunca": {"suporte.png"}, "agenda": {7: ({"boss.png"}, ())}}, 300)
+    assert so_acoes(r) == ["clique menu.png"], so_acoes(r)
+    assert any("interrompido: " in x for _, x in r)
+    print("  ok  chegou no boss no meio da troca de mapa: para e fica")
 
     # morrer continua valendo
     a = so_acoes(simular(motor, {**c, "tela": ativo | {"boss.png"}, "agenda": {10: ({"reviver.png", "caixao.png"}, ())}}))
     assert a[:3] == ["clique caixao.png", "clique recuperar.png", "clique confirmar.png"] and "tecla 1" not in a, a
     print("  ok  morreu no boss: a Morte recupera")
 
+    # a Morte dá erro no boss: tenta de novo, sem ir para o mapa
+    a = so_acoes(simular(motor, {**c, "tela": {"boss.png", "base.png"} | MENUS, "agenda": {10: ({"reviver.png"}, ())}}, 120))
+    assert not any("menu" in x or "tecla" in x for x in a), a
+    print("  ok  erro na Morte durante o boss: não volta ao mapa")
+
     # outro boss mais tarde conta de novo
-    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"boss.png"}, ()), 20: ((), {"boss.png"}), 400: ({"boss.png"}, ())}}, 420)
-    assert sum("não teleporta por" in x for _, x in r) == 2
-    print("  ok  outro boss depois: conta mais 4 min")
+    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"boss.png"}, ()), 20: ((), {"boss.png"}), 700: ({"boss.png"}, ())}}, 720)
+    assert sum("fica até acabar" in x for _, x in r) == 2
+    print("  ok  outro boss depois: conta mais 9 min")
 
 
 def incursao():
@@ -393,12 +444,18 @@ def incursao():
     ativo = MENUS | {"suporte_ativo.png"}
     volta = ["clique menu.png", "clique suporte.png", "clique cinco.png", "clique mapa_vale.png", "clique executar.png"]
 
-    # clica, fica no boss por 4 min (mesmo com gente no mapa e sem suporte) e só então volta ao mapa pelo suporte
-    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"incursao.png"}, ()), 30: ({"bandeira.png"}, ()), 60: ((), {"bandeira.png"})}}, 300)
+    # clica, fica no boss por 9 min (mesmo com gente no mapa e sem suporte) e só então volta ao mapa pelo suporte
+    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"incursao.png"}, ()), 30: ({"bandeira.png"}, ()), 60: ((), {"bandeira.png"})}}, 600)
     assert so_acoes(r) == ["clique incursao.png", *volta], so_acoes(r)
     t = next(i for i, x in r if x == "clique menu.png")
-    assert 250 <= t <= 258, t
-    print("  ok  clica uma vez, fica no boss 4 min e depois volta com o suporte")
+    assert 550 <= t <= 558, t
+    print("  ok  clica uma vez, fica no boss 9 min e depois volta com o suporte")
+
+    # o botão só some depois de 4 s de carregamento: não é erro (era a falha das 21:55)
+    r = simular(motor, {**c, "tela": ativo, "carrega": 4, "agenda": {10: ({"incursao.png"}, ()), 30: ({"boss.png", "base.png"}, ())}}, 500)
+    assert so_acoes(r) == ["clique incursao.png"] and not any("falhou" in x for _, x in r), r
+    assert sum("fica até acabar" in x for _, x in r) == 1
+    print("  ok  carregamento demorado: conta como ida ao boss, um clique só")
 
     # gente no mapa no mesmo instante: ir ao boss vem primeiro
     r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"incursao.png", "bandeira.png"}, ())}}, 100)
@@ -410,15 +467,37 @@ def incursao():
     assert so_acoes(r) == ["clique incursao.png"] * 2, so_acoes(r)
     print("  ok  clique não pegou: clica de novo")
 
-    # nunca sai da tela: para depois de 3 cliques
-    r = simular(motor, {**c, "tela": ativo, "perde": {"incursao.png": 99}, "agenda": {10: ({"incursao.png"}, ())}}, 200)
+    # nunca sai da tela: 3 cliques, avisa e só tenta de novo 30 s depois
+    r = simular(motor, {**c, "tela": ativo, "perde": {"incursao.png": 99}, "agenda": {10: ({"incursao.png"}, ())}}, 45)
     assert so_acoes(r) == ["clique incursao.png"] * 3, so_acoes(r)
-    print("  ok  Incursão não sai da tela: para em 3 cliques e avisa")
+    print("  ok  Incursão não sai da tela: 3 cliques, avisa e espera 30 s")
 
-    # morre no boss: recupera, sem voltar para a base
-    a = so_acoes(simular(motor, {**c, "tela": ativo, "agenda": {10: ({"incursao.png"}, ()), 40: ({"reviver.png", "caixao.png"}, ())}}, 100))
-    assert a == ["clique incursao.png", "clique caixao.png", "clique recuperar.png", "clique confirmar.png"], a
-    print("  ok  morreu no boss: a Morte recupera")
+    # morre no boss, revive na base e o ícone branco volta: vai de novo, sem recomeçar o tempo
+    r = simular(motor, {**c, "tela": ativo, "agenda": {10: ({"incursao.png"}, ()), 100: ({"reviver.png", "caixao.png"}, ()),
+                                                       120: ({"incursao.png", "base.png"}, ())}}, 560)
+    a = so_acoes(r)
+    assert a[:5] == ["clique incursao.png", "clique caixao.png", "clique recuperar.png", "clique confirmar.png", "clique incursao.png"], a
+    t = next(i for i, x in r if x == "clique menu.png")
+    assert 550 <= t <= 558 and sum("fica até acabar" in x for _, x in r) == 1, t
+    print("  ok  morreu no boss: recupera, volta para o boss e o tempo não recomeça")
+
+
+def cores_do_boss():
+    """Com as imagens de verdade: o ícone branco manda ir; o vermelho (recorte da tela do jogo) manda ficar."""
+    class Parado(motor.Motor):
+        def _laco(self): pass
+
+    def ver(icone, boss="boss.png"):
+        m = Parado(config.Configuracao(Fluxos=[config.fluxo_boss()], ImagemBoss=boss))
+        m.busca = visao.Buscador(os.path.join(CODIGO, "img"))
+        quadro = np.full((500, 900, 3), (40, 60, 80), np.uint8)
+        quadro[100:100 + icone.shape[0], 300:300 + icone.shape[1]] = icone
+        return m.ver_gatilho(quadro, m.cfg.Fluxos[0], 0, 0).achou, m._olhar_boss(quadro, 0, 0, 10_000)
+
+    for arq in ("incursao.png", "ir_boss.png"):
+        assert ver(visao.ler_imagem(os.path.join(CODIGO, "img", arq))) == (True, False), arq
+    assert ver(visao.ler_imagem(os.path.join(AQUI, "incursionando.png"))) == (False, True)
+    print("  ok  branco = ir para o boss, vermelho = já está nele, sem confundir")
 
 
 # ------------------------------------------------------------------ zona hostil
@@ -454,11 +533,11 @@ def zona_hostil():
     troca_de_mapa = ["clique menu.png", "clique suporte.png", "clique cinco.png", "clique mapa_vale.png", "clique executar.png"]
 
     # boss + árvore dourada + gente: foge, espera a base e troca de mapa
-    r = simular(motor, {**c, "tela": ativo | {"hostil.png", "boss.png"}, "agenda": {10: ({"bandeira.png"}, ())}})
+    r = simular(motor, {**c, "viagem": 3, "tela": ativo | {"hostil.png", "boss.png"}, "agenda": {10: ({"bandeira.png"}, ())}})
     a = so_acoes(r)
     assert a == ["clique bandeira.png", "tecla 1", *troca_de_mapa], a
     t = {x: i for i, x in r if not x.startswith("log ")}
-    assert t["tecla 1"] < 12 and t["clique menu.png"] - t["tecla 1"] >= 6, t
+    assert t["tecla 1"] < 12 and t["clique menu.png"] - t["tecla 1"] >= 3, t
     print("  ok  boss + árvore dourada + gente: foge normalmente")
 
     # boss sem árvore nenhuma (onde o boss nasce): fica
@@ -477,11 +556,11 @@ def zona_hostil():
     assert so_acoes(r) == ["clique incursao.png"], so_acoes(r)
     print("  ok  a caminho do boss: a árvore dourada não cancela a viagem")
 
-    # não chegou ao boss (a dourada continua): volta ao normal depois da viagem, sem esperar 4 min
+    # não chegou ao boss (a dourada continua): volta ao normal depois da viagem, sem esperar 9 min
     r = simular(motor, {**c, "incursao": True, "tela": ativo | {"hostil.png"}, "agenda": {10: ({"incursao.png"}, ())}}, 120)
     a, t = so_acoes(r), next((i for i, x in r if x == "clique menu.png"), 999)
     assert a == ["clique incursao.png", *troca_de_mapa] and t < 60, (a, t)
-    print("  ok  não chegou ao boss: reativa o suporte sem esperar 4 min")
+    print("  ok  não chegou ao boss: reativa o suporte sem esperar 9 min")
 
 
 # ------------------------------------------------------------------ radar
@@ -531,6 +610,7 @@ if __name__ == "__main__":
     print("Horário de boss:")
     horario_de_boss()
     print("Incursão:")
+    cores_do_boss()
     incursao()
     print("Zona hostil:")
     cores_das_arvores()

@@ -7,7 +7,7 @@ import time
 import numpy as np
 
 from . import nativo as N
-from .config import ARQ_ESTADO, PASTA, PASTA_IMG
+from .config import ARQ_ESTADO, PASTA, PASTA_IMG, Fluxo
 from .passos import (TIPOS_IMAGEM, alvo_rodizio, descrever_passo, ler_passo, ler_rodizio, montar_passo, rotulo,
                      validar_passo)
 from .visao import Buscador, Resultado, salvar_png, tom
@@ -20,11 +20,14 @@ PARADO_MS = 120         # a imagem precisa ficar parada por isso antes do clique
 PARADO_MAX_MS = 1500    # se nunca parar (ícone animado), clica na posição mais recente
 
 CHEGAR_BASE_MS = 20_000  # depois de apertar a tecla da base, espera até isso a árvore da base aparecer
+REAPERTAR_MS = 5_000     # ainda no mapa hostil 5 s depois de apertar: o teleporte foi cortado, aperta de novo (chegar leva 2-4 s)
 
 BOSS_OLHAR_MS = 1_000    # confere o ícone do boss 1x por segundo
 BOSS_SUMIU_MS = 60_000   # só conta como um novo boss se o ícone ficou fora da tela por 1 min
 
 BOSS_VIAGEM_MS = 30_000  # depois de clicar na Incursão, tempo de viagem em que a árvore do mapa ainda pode aparecer
+BOSS_CLIQUE_MS = 6_000   # o botão da Incursão continua na tela enquanto o teleporte carrega: só clica de novo depois disso
+BOSS_VERMELHO = 0.36     # parte de vermelho nos pontos claros do ícone: branco (Incursão) 0,345; vermelho (Incursionando) 0,376 ou mais
 TOM_MAX = 0.12           # diferença máxima de cor para reconhecer a árvore da zona
 
 RADAR_MAX_MS = 15_000    # sem ver a árvore dourada, é o máximo além de RadarMs que a fuga fica suspensa
@@ -65,11 +68,11 @@ class Motor:
         self._sem_menu_desde = 0    # a faixa do suporte e o botão de menu sumiram juntos desde
         self._radar_inicio = 0      # ativou o suporte e espera o radar do mapa atualizar (0 = não espera)
         self._radar_desde = 0       # desde quando está no mapa (árvore dourada na tela sem interrupção)
-        self._boss_ate = 0          # não teleporta até este instante
+        self._boss_ate = 0          # está no boss: até este instante, só a Morte e a ida ao boss rodam
         self._boss_visto = 0        # última vez que o ícone do boss estava na tela
         self._boss_olhada = 0
-        self._no_boss_ate = 0       # foi para o boss: o suporte espera até este instante para voltar ao mapa
         self._so_inativo = False    # reativação: para assim que vir que o suporte já está ativo
+        self._teleportou = False    # o último passo "base" apertou a tecla da base
         self._falhou = False
         self.contadores = self._ler_estado()
         self._ativo = False
@@ -265,6 +268,18 @@ class Motor:
                 f.desde = 0
                 f.estado = "ok" if f.Negar else "aguardando"
                 continue
+            if self._eh_ida_ao_boss(f):
+                if agora < self._boss_viagem_ate:
+                    f.desde = 0
+                    f.estado = "indo para o boss"
+                    continue
+            elif f.Nome.lower() != "morte" and self._olhar_boss(quadro, x, y, agora, forcar=self._eh_fuga(f)) \
+                    and not self._longe_do_boss(self.zona(quadro, x, y), agora):
+                # REGRA: no boss, nenhum outro fluxo roda até o tempo acabar: não foge nem volta ao mapa pelo suporte.
+                # A exceção é a árvore dourada: está num mapa hostil, e não onde o boss nasce, então pode teleportar
+                f.desde = 0
+                f.estado = f"boss, espera {self._falta_boss(agora)}"
+                continue
             zona = self.zona(quadro, x, y) if self._eh_fuga(f) else ""
             if zona == "segura":
                 # REGRA: a base é zona segura: gente no mapa não dispara a fuga (senão apertaria 1 sem parar).
@@ -276,13 +291,6 @@ class Motor:
                 # REGRA: acabou de chegar no mapa: o radar ainda mostra quem estava no lugar anterior
                 f.desde = 0
                 f.estado = "atualizando radar"
-                continue
-            if self._eh_fuga(f) and self._olhar_boss(quadro, x, y, agora, forcar=True) and not self._longe_do_boss(zona, agora):
-                # REGRA: no horário de boss não foge, mesmo com gente no mapa. A exceção é a árvore dourada:
-                # ela mostra que está num mapa hostil, e não onde o boss nasce, então pode teleportar
-                f.desde = 0
-                falta = (self._boss_ate - agora + 999) // 1000
-                f.estado = f"boss, não foge: {falta // 60}:{falta % 60:02d}"
                 continue
             if not f.desde:
                 f.desde = agora
@@ -298,13 +306,6 @@ class Motor:
                 continue
             if f.ultima and agora - f.ultima < f.Cooldown:
                 f.estado = f"espera {(f.Cooldown - (agora - f.ultima)) / 1000:.1f}s"
-                continue
-            if agora < self._no_boss_ate and (self._eh_ida_ao_boss(f) or (
-                    f is self.fluxo_de_troca() and not self._longe_do_boss(self.zona(quadro, x, y), agora))):
-                # REGRA: está no boss: não clica na Incursão de novo nem volta ao mapa pelo suporte
-                f.desde = 0
-                falta = (self._no_boss_ate - agora + 999) // 1000
-                f.estado = f"boss, espera {falta // 60}:{falta % 60:02d}"
                 continue
             f.estado = "pronto"
             if escolhido is None:
@@ -346,12 +347,15 @@ class Motor:
         self._ult_checagem = agora
         with self.trava:
             maiores = list(self.cfg.Fluxos[:prioridade])
+            atual = self.cfg.Fluxos[prioridade] if prioridade < len(self.cfg.Fluxos) else None
+        if self._chegou_no_boss(atual, hwnd, agora):
+            return self._fluxo_boss() or Fluxo("Boss")
         cand = [g for g in maiores
                 if g.Habilitado and g.Gatilho and not g.Negar and self.imagens_gatilho(g)
                 and not (g.ultima and agora - g.ultima < g.Cooldown)
                 and not (g.Olhar and agora - g.olhada < g.Olhar)
                 and not ((self._a_salvo or self._radar_inicio) and self._eh_fuga(g))
-                and not (agora < self._no_boss_ate and self._eh_ida_ao_boss(g))]
+                and not (agora < self._boss_viagem_ate and self._eh_ida_ao_boss(g))]
         if not cand:
             return None
         x, y, w, h = self.area_busca(hwnd)
@@ -367,8 +371,8 @@ class Motor:
                 if zona == "segura":
                     self._a_salvo = True       # na base: segue o fluxo mesmo com gente no mapa
                     continue
-                if (self._eh_fuga(g) and self._olhar_boss(quadro, x, y, agora, forcar=True)
-                        and not self._longe_do_boss(zona, agora)):
+                if (g.Nome.lower() != "morte" and not self._eh_ida_ao_boss(g) and self._olhar_boss(quadro, x, y, agora, forcar=True)
+                        and not self._longe_do_boss(zona or self.zona(quadro, x, y), agora)):
                     continue
                 return g
         return None
@@ -411,6 +415,10 @@ class Motor:
                 # REGRA: não conseguir ir ao boss não é motivo para voltar à base
                 self.log("   não foi para o boss: continua vigiando")
                 self.ao_status("Não foi para o boss")
+            elif self._falhou and automatico and self._preso_no_boss():
+                # REGRA: no boss, um erro (na Morte, por exemplo) não leva de volta ao mapa
+                self.log(f"   está no boss: não volta ao mapa, espera {self._falta_boss(agora_ms())}")
+                self.ao_status("No boss")
             elif self._falhou and self.suporte_ativo():
                 # REGRA: com o suporte ativo na tela não há o que recuperar
                 self.log("✔ o suporte está ativo na tela: não precisa recuperar")
@@ -570,51 +578,98 @@ class Motor:
         return True
 
     # ------------------------------------------------ horário de boss
+    # O ícone do boss tem duas cores: branco ("Incursão") = fora do boss, clica para ir;
+    # vermelho ("Incursionando") = já está no boss, fica até o tempo acabar.
     def em_boss(self):
         return agora_ms() < self._boss_ate
+
+    def _falta_boss(self, agora):
+        falta = max(0, self._boss_ate - agora + 999) // 1000
+        return f"{falta // 60}:{falta % 60:02d}"
 
     def _eh_ida_ao_boss(self, f):
         with self.trava:
             return any(ler_passo(s)[0] == "boss" for s in f.Passos)
 
+    def _fluxo_boss(self):
+        with self.trava:
+            fluxos = list(self.cfg.Fluxos)
+        return next((f for f in fluxos if self._eh_ida_ao_boss(f)), None)
+
+    def _icone_vermelho(self, quadro, x, y, nome, r):
+        """Os dois ícones do boss se confundem na busca (até 88%): quem decide é a cor dos pontos claros."""
+        alt, larg = (max(1, round(v * r.escala)) for v in self.busca._modelo(nome).shape[:2])
+        cx, cy = max(0, r.x - x - larg // 2), max(0, r.y - y - alt // 2)
+        trecho = quadro[cy:cy + alt, cx:cx + larg].reshape(-1, 3)
+        claros = trecho[trecho.max(axis=1) > 170]
+        media = (claros if len(claros) >= 10 else trecho).astype(np.float64).mean(axis=0)
+        return float(media[2] / max(1.0, media.sum())) >= BOSS_VERMELHO
+
+    def _comecar_boss(self, agora):
+        """Começa a contar o tempo. Se já está contando, não recomeça (ex.: morreu e voltou para o boss)."""
+        if agora >= self._boss_ate:
+            self._boss_ate = agora + self.cfg.BossSegundos * 1000
+            self.log(f"   boss: fica até acabar, {self.cfg.BossSegundos / 60:g} min sem teleportar nem trocar de fluxo")
+        self._boss_visto = agora
+
+    def _preso_no_boss(self):
+        """True se está no boss com o tempo contando (e não num mapa hostil)."""
+        h = self.jogo_em_foco()
+        return self.em_boss() and not (h and self._longe_do_boss(self.zona_agora(h), agora_ms()))
+
+    def _chegou_no_boss(self, atual, hwnd, agora):
+        """Durante um fluxo que sairia do lugar: True se o ícone vermelho apareceu e é preciso parar e ficar."""
+        if atual is None or self._hostil or atual.Nome.lower() == "morte" or self._eh_ida_ao_boss(atual):
+            return False
+        x, y, w, h = self.area_busca(hwnd)
+        if w <= 0 or h <= 0:
+            return False
+        quadro = N.capturar(x, y, w, h)
+        return self._olhar_boss(quadro, x, y, agora) and not self._longe_do_boss(self.zona(quadro, x, y), agora)
+
     def _ir_ao_boss(self, imagem, tmo, hwnd):
-        """Clica na Incursão até ela sair da tela (no máximo 3 vezes) e começa a pausa do boss."""
+        """Clica na Incursão até ela sair da tela (no máximo 3 vezes). O tempo do boss conta desde o 1º clique."""
+        f = self._fluxo_boss()
+
+        def na_tela(h):
+            x, y, w, hh = self.area_busca(h)
+            r = self.ver_gatilho(N.capturar(x, y, w, hh), f, x, y) if f and w > 0 and hh > 0 else Resultado()
+            return r.nome if r.achou else ""
+
         for tentativa in range(3):
-            if not self._clicar_imagem("clicar", imagem, tmo, hwnd):
-                return False
-            fim = agora_ms() + 3000
+            alvo = na_tela(hwnd) or ("" if tentativa else imagem)
+            if not alvo:
+                return True                # saiu da tela: está viajando
+            if not self._clicar_imagem("clicar", alvo, tmo, hwnd):
+                # depois do 1º clique, não achar o botão quer dizer que a viagem começou (tela de carregamento)
+                return tentativa > 0 and not self._interrompido_por and not self._abortar
+            agora = agora_ms()
+            self._boss_viagem_ate = agora + BOSS_VIAGEM_MS
+            self._comecar_boss(agora)
+            fim = agora + BOSS_CLIQUE_MS
             while agora_ms() < fim:
                 h = self.jogo_em_foco() or hwnd
                 if not self._pode_seguir(h):
                     return False
-                if not self.procurar(h, imagem).achou:
-                    break
+                if not na_tela(h):
+                    return True
                 time.sleep(0.1)
-            else:
-                continue
-            break
-        else:
-            self.log(f"   ⚠ {rotulo(imagem)} continua na tela depois de 3 cliques: pode faltar confirmar algo no jogo")
-        agora = agora_ms()
-        self._boss_visto = agora
-        self._boss_viagem_ate = agora + BOSS_VIAGEM_MS
-        self._boss_ate = self._no_boss_ate = agora + self.cfg.BossSegundos * 1000
-        self.log(f"   foi para o boss: não teleporta nem reativa o suporte por {self.cfg.BossSegundos / 60:g} min")
+        self.log(f"   ⚠ {rotulo(imagem)} continua na tela depois de 3 cliques: pode faltar confirmar algo no jogo")
         return True
 
     def _olhar_boss(self, quadro, x, y, agora, forcar=False):
-        """Quando o ícone do boss aparece, começa a pausa (BossSegundos). O tempo conta da 1ª aparição e não
-        recomeça enquanto o ícone continuar na tela. -> True se está na pausa."""
+        """Quando o ícone vermelho aparece, começa a espera do boss (BossSegundos). O tempo conta da 1ª aparição e
+        não recomeça enquanto o ícone continuar na tela. -> True se está na espera."""
         img = self.cfg.ImagemBoss
         if self._boss_ate and agora >= self._boss_ate:
             self._boss_ate = 0
-            self.log("horário de boss: o tempo acabou, volta a fugir")
+            self.log("boss: o tempo acabou, voltou aos outros fluxos")
         if (forcar or agora - self._boss_olhada >= BOSS_OLHAR_MS) and self.cfg.BossSegundos > 0 and img and self._boas([img]):
             self._boss_olhada = agora
-            if self.busca.procurar(quadro, img, x, y, max(self.limiar, BOSS_MIN), self.cfg.Escalas).achou:
+            r = self.busca.procurar(quadro, img, x, y, max(self.limiar, BOSS_MIN), self.cfg.Escalas)
+            if r.achou and self._icone_vermelho(quadro, x, y, img, r):
                 if not self._boss_visto or agora - self._boss_visto >= BOSS_SUMIU_MS:
-                    self._boss_ate = agora + self.cfg.BossSegundos * 1000
-                    self.log(f"horário de boss: não teleporta por {self.cfg.BossSegundos / 60:g} min")
+                    self._comecar_boss(agora)
                 self._boss_visto = agora
         return agora < self._boss_ate
 
@@ -661,8 +716,8 @@ class Motor:
         return any(ler_passo(s)[0] == "fluxo" and ler_passo(s)[1].lower() == troca.Nome.lower() for s in passos)
 
     def _ir_para_base(self, hwnd):
-        """Aperta a tecla da base uma vez e espera chegar. Se já estiver na base, não aperta.
-        False só se foi interrompido ou a tecla é inválida."""
+        """Aperta a tecla da base e espera chegar. Se já estiver na base, não aperta. Se continuar no mapa hostil,
+        o teleporte foi cortado (ataque, atordoamento): aperta de novo. False só se foi interrompido ou a tecla é inválida."""
         c = self.cfg
         conferir = self.confere_base()
         zona = self.zona_agora(hwnd)
@@ -672,30 +727,46 @@ class Motor:
             # REGRA: nenhum fluxo automático teleporta no horário de boss: segue no mesmo mapa
             self.log(f"   horário de boss: não apertou {c.TeclaBase}, segue no mesmo mapa")
             return True
+        if longe and self._boss_ate:
+            # REGRA: a árvore dourada provou que não estava no boss: ao sair deste mapa, a espera não vale mais
+            self._boss_ate = 0
+            self.log("   não estava no boss: cancelou a espera")
         if not ja_estava and not N.tecla(c.TeclaBase, c.DuracaoTecla):
             self.log(f"   ✖ tecla da base desconhecida: {c.TeclaBase}")
             return False
         self.contadores["tp"] = int(self.contadores.get("tp", 0)) + 1
         self._salvar_estado()
-        self._na_base = True
         if ja_estava:
-            self._a_salvo = True
+            self._na_base = self._a_salvo = True
             self.log(f"   já está na base: não apertou {c.TeclaBase}, segue o fluxo")
             return True
+        self._teleportou = True
         self.log(f"   apertou {c.TeclaBase}: indo para a base (teleporte nº {self.contadores['tp']})")
         time.sleep(c.AtrasoTecla / 1000)
         if not conferir:
+            self._na_base = True
             return True
+        # REGRA: a caminho da base, o caixão ainda vale como morte (só depois de chegar ele vira lápide a recolher)
         self._a_salvo = True                   # já está fugindo: não recomeça a fuga no caminho
-        inicio = agora_ms()
+        inicio = apertou = agora_ms()
+        apertos = 1
         while agora_ms() - inicio < CHEGAR_BASE_MS:
             h = self.jogo_em_foco() or hwnd
             if not self._pode_seguir(h):
                 return False
-            if self.esta_na_base(h):
+            zona = self.zona_agora(h)
+            if zona == "segura":
+                self._na_base = True
                 self.log(f"   chegou na base ({(agora_ms() - inicio) / 1000:.1f} s)")
                 return True
+            if zona == "hostil" and agora_ms() - apertou >= REAPERTAR_MS:
+                # REGRA: continua no mapa (árvore dourada): o teleporte não saiu, aperta a tecla de novo
+                if not N.tecla(c.TeclaBase, c.DuracaoTecla):
+                    return False
+                apertou, apertos = agora_ms(), apertos + 1
+                self.log(f"   ainda no mapa: apertou {c.TeclaBase} de novo ({apertos}ª vez)")
             time.sleep(0.1)
+        self._na_base = True
         self.log(f"   ⚠ não viu a árvore da base em {CHEGAR_BASE_MS // 1000} s: seguindo o fluxo mesmo assim")
         return True
 
@@ -751,6 +822,8 @@ class Motor:
         melhor = Resultado()
         for n in self.imagens_gatilho(f, sem_lapide):
             r = self.busca.procurar(quadro, n, x, y, self.limiar, self.cfg.Escalas)
+            if r.achou and self._eh_ida_ao_boss(f) and self._icone_vermelho(quadro, x, y, n, r):
+                continue                   # o ícone vermelho tem o mesmo desenho, mas diz que já está no boss
             if r.achou or r.score > melhor.score:
                 r.nome = n
                 melhor = r
@@ -874,8 +947,12 @@ class Motor:
         if tipo == "base":
             # SEMPRE passa pela base antes de trocar de mapa: confirma que chegou + conta teleporte + espera atenta
             ms = valor if valor.isdigit() else "0"
+            self._teleportou = False
             if not self._ir_para_base(hwnd):
                 return False
+            if not self._teleportou:
+                # REGRA: a espera na base é depois de um teleporte; se já estava lá (ou o boss segurou), segue direto
+                return True
             return self._passo(f"esperar|{ms}", hwnd, profundidade)
         if tipo == "esperar":
             # espera atenta: continua vigiando (ex.: morreu durante a espera -> Morte assume na hora)

@@ -37,7 +37,8 @@ Clique em **Salvar** para gravar o que mudou em Regras e Ajustes.
 
 Regras fixas, que valem com qualquer configuração:
 
-1. Trocar de mapa é sempre: tecla da base, espera na base (Ajustes), recolher lápides, próximo mapa.
+1. Trocar de mapa é sempre: tecla da base, espera chegar, espera mais 5 s na base (Ajustes), recolher lápides, próximo mapa.
+   Se já estava na base, não teleporta e segue sem esperar.
 2. O mapa muda a cada teleporte, na ordem da lista do passo `rodizio`.
 3. Qualquer erro leva à troca de mapa.
 4. Se o suporte sair sozinho, ele é reativado no mesmo mapa, sem ir à base. Carregamento ou janela por cima não conta
@@ -46,13 +47,16 @@ Regras fixas, que valem com qualquer configuração:
 6. A cor da árvore diz a zona: **verde** (`base.png`) é a base, zona segura; **dourada** (`hostil.png`) é mapa hostil. Na base:
    - gente no mapa é ignorada, então ele não fica apertando a tecla da base;
    - o suporte continua sendo conferido e é reativado se sair;
-   - ao fugir, ele aperta a tecla uma vez, espera a árvore aparecer (até 20 s) e segue o fluxo. Se já estiver lá, não aperta.
-7. Horário de boss: quando o ícone (`boss.png`) aparece, nada teleporta por 4 min (Ajustes). Ele não foge de gente no mapa
-   nem vai à base por erro. A Morte e a reativação do suporte no mesmo mapa continuam. O tempo conta da primeira aparição
-   e só vale de novo se o ícone ficar 1 min fora da tela. Exceção: com a árvore **dourada** na tela, ele não está onde o
-   boss nasce, então pode fugir.
-8. Incursão (fluxo Boss): quando o botão (`incursao.png`) aparece, clica nele para ir ao boss, até 3 vezes se não pegar.
-   Durante a pausa do boss, o suporte não é reativado, porque isso levaria o personagem de volta ao mapa. Depois, volta ao normal.
+   - ao fugir, ele aperta a tecla, espera a árvore aparecer (até 20 s) e segue o fluxo. Se já estiver lá, não aperta.
+     Se a árvore dourada continuar na tela (teleporte cortado por ataque), aperta de novo a cada 5 s.
+     Morrer no caminho é percebido pelo caixão, e a Morte assume na hora.
+7. No boss: o ícone **vermelho**, "Incursionando" (`boss.png`), diz que já está nele. Por 9 min (Ajustes) nenhum outro fluxo
+   roda: não foge, não reativa o suporte, não troca de mapa e não vai à base por erro. Só a Morte continua. O tempo conta
+   da chegada ou do clique em ir, não recomeça se morrer e voltar, e depois os outros fluxos seguem.
+   Exceção: com a árvore **dourada** na tela, ele não está onde o boss nasce, então pode fugir.
+8. Ir ao boss (fluxo Boss): o ícone **branco**, "Incursão" (`incursao.png` ou `ir_boss.png`), diz que está fora do boss.
+   Clica para ir, até 3 vezes se não pegar, e tenta de novo depois de 30 s se o ícone branco continuar ou voltar.
+   Branco e vermelho têm o mesmo desenho: quem decide é a cor.
 9. Ao ativar o suporte, espera chegar no mapa (árvore dourada) e mais 5 s para o radar atualizar antes de poder fugir
    (Ajustes). Se não reconhecer a árvore, volta a vigiar em até 20 s.
 10. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
@@ -71,7 +75,7 @@ Formato `tipo|valor|tempo em ms`. O tempo é opcional.
 | `fluxo\|Suporte` | roda outro fluxo |
 | `base\|0` | vai à base, espera chegar e conta o teleporte |
 | `rodizio\|a.png,b.png@tp/1` | clica no mapa da vez |
-| `boss\|incursao.png` | clica para ir ao boss e começa a pausa |
+| `boss\|incursao.png` | clica para ir ao boss e começa a contar o tempo |
 | `clicarxy\|640,360` | clica numa posição do jogo |
 
 ## Dados
