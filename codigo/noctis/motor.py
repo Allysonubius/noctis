@@ -181,6 +181,7 @@ class Motor:
     def area_busca(self, hwnd):
         """(x, y, w, h) de tela: área geral de Ajustes, limitada ao jogo."""
         cx, cy, cw, ch = N.area_cliente(hwnd)
+        self.busca.definir_altura(ch)          # REGRA: a escala das imagens acompanha a resolução do jogo
         p = [x.strip() for x in (self.cfg.Area or "").split(",")]
         if len(p) == 4 and all(x.lstrip("-").isdigit() for x in p):
             x, y, w, h = (int(v) for v in p)

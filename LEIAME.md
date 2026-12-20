@@ -85,6 +85,10 @@ Formato `tipo|valor|tempo em ms`. O tempo é opcional.
 Configuração, contador de teleportes e imagens ficam em `%APPDATA%\Noctis`.
 Na primeira abertura, o Noctis copia os dados de `%APPDATA%\Bandeira`, sem apagar os antigos.
 A cada erro, a tela do jogo é guardada na subpasta `erros` (só neste PC, as 20 mais recentes).
+Resoluções: as imagens são recortadas com o jogo em 1080 de altura. Em outra resolução, o Noctis procura cada imagem
+no tamanho proporcional à altura da janela do jogo (720p = 67%, 1440p = 133%). Se alguma não for achada (textos finos
+como a faixa do suporte perdem detalhe), recorte de novo com o jogo nessa resolução e cole: ela fica em `img\<altura>p`
+(ex.: `img\720p`), vale só nessa resolução e não muda as imagens do PC.
 O log também é gravado em `logs\noctis-AAAA-MM-DD.log` (os 7 dias mais recentes), para consultar depois de fechar.
 Se houver um `config.json` ao lado do `.exe`, ele usa aquela pasta (modo portátil).
 

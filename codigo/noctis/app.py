@@ -583,7 +583,7 @@ class App(Telas):
             fluxo, texto, arq, *_ = regra
             if fluxo not in pais:
                 pais[fluxo] = tv.insert("", "end", text=fluxo, open=True, tags=("fluxo",))
-            caminho = os.path.join(PASTA_IMG, arq)
+            caminho = self._caminho_img(arq)
             img = ler_imagem(caminho) if os.path.isfile(caminho) else None
             if img is None:
                 st, tag = "✖ falta", "falta"
@@ -618,7 +618,7 @@ class App(Telas):
         fluxo, texto, arq, tipo, idx, pos = r
         outros = [(f"{x[0]} gatilho" if x[4] < 0 else f"{x[0]} passo {x[4] + 1}")
                   for x in self._regras_img.values() if x[2] == arq and x is not r]
-        caminho = os.path.join(PASTA_IMG, arq)
+        caminho = self._caminho_img(arq)
         img = ler_imagem(caminho) if os.path.isfile(caminho) else None
         linhas = [f"{arq}: {para_que(arq, tipo)}"]
         if img is None:
@@ -783,9 +783,18 @@ class App(Telas):
             if sem_nome:
                 nome_atual = os.path.splitext(os.path.basename(arq))[0]
 
+        pasta = PASTA_IMG
+        if colar:
+            # REGRA: recorte feito com o jogo em outra resolução vale só nela (img\\<altura>p); as do PC continuam iguais
+            busca = self.motor.busca
+            jogo = self.motor.janela_jogo()
+            altura = N.area_cliente(jogo)[3] if jogo else 0
+            if altura and busca.resolucao_propria(altura):
+                pasta = busca.pasta_resolucao(altura)
+                os.makedirs(pasta, exist_ok=True)
         base = os.path.splitext(nome_atual)[0]
         nome = "".join(c if c not in '\\/:*?"<>|' else "_" for c in base) + ".png"
-        destino = os.path.join(PASTA_IMG, nome)
+        destino = os.path.join(pasta, nome)
         if os.path.isfile(destino):          # guarda a anterior em img/antigas (dá para voltar)
             try:
                 antigas = os.path.join(PASTA_IMG, "antigas")
@@ -797,7 +806,8 @@ class App(Telas):
             self.aviso(f"Não foi possível salvar {nome}", erro=True)
             return None
         self.motor.busca.esquecer(nome)
-        self.log(f"Imagem anexada: {nome} ({img.shape[1]}x{img.shape[0]} px)")
+        onde = "" if pasta == PASTA_IMG else f", só para a resolução {os.path.basename(pasta)}"
+        self.log(f"Imagem anexada: {nome} ({img.shape[1]}x{img.shape[0]} px{onde})")
         self.status("Imagem: " + nome)
         aviso = avaliar_imagem(img)
         if aviso:
@@ -825,7 +835,7 @@ class App(Telas):
         if nome.startswith("#"):
             var.set("Cor " + nome)
             return
-        arq = os.path.join(PASTA_IMG, nome)
+        arq = self._caminho_img(nome)
         img = ler_imagem(arq) if os.path.isfile(arq) else None
         if img is None:
             var.set(f"✖ {nome} não existe: use Anexar ou Colar")
@@ -833,9 +843,15 @@ class App(Telas):
         aviso = avaliar_imagem(img)
         var.set(f"{nome}  {img.shape[1]}x{img.shape[0]} px" + (f"  ⚠ {aviso}" if aviso else "  (duplo clique abre)"))
 
-    @staticmethod
-    def _abrir_imagem(nome):
-        arq = os.path.join(PASTA_IMG, (nome or "").strip())
+    def _caminho_img(self, nome):
+        """O recorte da resolução atual do jogo (img\\<altura>p), se houver; senão o de referência."""
+        jogo = self.motor.janela_jogo()
+        if jogo:
+            self.motor.busca.definir_altura(N.area_cliente(jogo)[3])
+        return self.motor.busca._arquivo((nome or "").strip())[0]
+
+    def _abrir_imagem(self, nome):
+        arq = self._caminho_img(nome)
         if nome and os.path.isfile(arq):
             os.startfile(arq)
 

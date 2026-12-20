@@ -19,6 +19,17 @@ class Resultado:
 
 
 ESCALAS = (1.0, 0.9, 1.1, 0.8, 1.2, 0.75, 1.25)
+ALTURA_REF = 1080          # as imagens foram recortadas com o jogo nesta altura; a interface do jogo cresce com a altura
+PERTO = (0.95, 1.05, 0.9, 1.1, 0.85, 1.15)   # em volta da escala esperada pela resolução
+
+
+def _unicas(valores):
+    out = []
+    for v in valores:
+        v = round(v, 3)
+        if v > 0 and v not in out:
+            out.append(v)
+    return tuple(out)
 
 
 def ler_imagem(caminho):
@@ -61,6 +72,7 @@ class Buscador:
         self._cache = {}
         self._escala = {}
         self._global = None       # escala da interface aprendida com qualquer imagem encontrada
+        self.altura_jogo = 0      # altura da área do jogo; muda a escala esperada (outra resolução)
         self._ult_cinza = None
         self._trava = threading.Lock()
 
@@ -71,6 +83,25 @@ class Buscador:
         tpl = self._modelo(nome)
         return avaliar_imagem(tpl) if tpl is not None else None
 
+    def pasta_resolucao(self, altura=None):
+        """img\\720p etc.: recortes feitos com o jogo nessa altura. Valem só nela e têm prioridade."""
+        altura = altura or self.altura_jogo
+        return os.path.join(self.pasta, f"{altura}p") if altura else None
+
+    def resolucao_propria(self, altura=None):
+        """True se a altura do jogo é diferente da de referência (as imagens coladas vão para img\\<altura>p)."""
+        altura = altura or self.altura_jogo
+        return bool(altura) and abs(altura / ALTURA_REF - 1) > 0.05
+
+    def _arquivo(self, nome):
+        """-> (caminho, nativo): o recorte desta resolução, se houver; senão o de referência."""
+        sub = self.pasta_resolucao()
+        if sub and self.resolucao_propria():
+            arq = os.path.join(sub, nome)
+            if os.path.isfile(arq):
+                return arq, True
+        return os.path.join(self.pasta, nome), False
+
     def existe(self, nome):
         return bool(nome) and (nome.startswith("#") or os.path.isfile(os.path.join(self.pasta, nome)))
 
@@ -80,15 +111,16 @@ class Buscador:
                 self._escala.clear()
                 self._global = None
             else:
-                self._cache.pop(nome.lower(), None)
+                for k in [k for k in self._cache if os.path.basename(k) == nome.lower()]:
+                    self._cache.pop(k, None)
                 self._escala.pop(nome.lower(), None)
 
     def _modelo(self, nome):
-        arq = os.path.join(self.pasta, nome)
+        arq = self._arquivo(nome)[0]
         if not os.path.isfile(arq):
             return None
         data = os.path.getmtime(arq)
-        k = nome.lower()
+        k = arq.lower()
         with self._trava:
             c = self._cache.get(k)
             if c and c[0] == data:
@@ -97,8 +129,23 @@ class Buscador:
             if img is None:
                 return None
             self._cache[k] = (data, img)
-            self._escala.pop(k, None)
+            self._escala.pop(nome.lower(), None)
             return img
+
+    def definir_altura(self, altura):
+        """O jogo mudou de resolução: a escala aprendida não vale mais."""
+        if altura and altura != self.altura_jogo:
+            with self._trava:
+                self.altura_jogo = altura
+                self._escala.clear()
+                self._global = None
+
+    def escala_esperada(self):
+        """Tamanho em que as imagens devem aparecer: a aprendida, ou pela altura do jogo (1080 = 1,0)."""
+        g = self._global
+        if g is not None:
+            return g
+        return self.altura_jogo / ALTURA_REF if self.altura_jogo else 1.0
 
     def procurar(self, quadro, nome, ox, oy, limiar, varias_escalas):
         """quadro: BGR da área de busca; (ox, oy): posição dele na tela."""
@@ -112,17 +159,25 @@ class Buscador:
         k = nome.lower()
         with self._trava:
             g = self._global
+            # REGRA: em outra resolução a interface encolhe/cresce junto com a altura do jogo;
+            # um recorte feito nesta resolução (img\\<altura>p) já está no tamanho certo
+            nativo = self._arquivo(nome)[1]
+            base = 1.0 if nativo else (self.altura_jogo / ALTURA_REF if self.altura_jogo else 1.0)
+            if nativo:
+                g = None
             if k in self._escala:
                 escalas = (self._escala[k],)
             elif not varias_escalas:
-                escalas = (1.0,)
+                escalas = _unicas((base, 1.0))
             elif g is not None:
                 # a interface do jogo tem uma escala só: a que deu certo numa imagem vale para as outras
-                escalas = (g,) if g == 1.0 else (g, 1.0)
+                escalas = _unicas((g, base, 1.0))
+            elif nativo:
+                escalas = (1.0,)
             elif min(tpl.shape[:2]) < 16:
-                escalas = (1.0,)          # imagens minúsculas (ex.: bandeira 8x10) não se beneficiam de escalas
+                escalas = _unicas((base, 1.0, base * 0.95, base * 1.05))   # minúsculas (ex.: bandeira 8x10): perto do esperado
             else:
-                escalas = ESCALAS
+                escalas = _unicas((base, 1.0) + tuple(base * s for s in PERTO) + ESCALAS[1:])
 
         # busca em tons de cinza (~3x mais rápida) e confirma a COR só no ponto encontrado
         cinza = self._cinza(quadro)
@@ -131,6 +186,8 @@ class Buscador:
         for s in escalas:
             w, h = max(1, round(tpl.shape[1] * s)), max(1, round(tpl.shape[0] * s))
             if w > quadro.shape[1] or h > quadro.shape[0]:
+                continue
+            if w < 3 or h < 3:
                 continue
             m = tpl if s == 1.0 else cv2.resize(tpl, (w, h), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
             mg = cv2.cvtColor(m, cv2.COLOR_BGR2GRAY)
@@ -145,7 +202,7 @@ class Buscador:
             if mx >= limiar:
                 with self._trava:
                     self._escala[k] = s
-                    if min(tpl.shape[:2]) >= 16:
+                    if min(tpl.shape[:2]) >= 16 and not nativo:
                         self._global = s
                 melhor.achou = True
                 return melhor

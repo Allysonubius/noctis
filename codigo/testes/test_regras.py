@@ -33,7 +33,7 @@ from noctis import config, motor, nativo as N, passos, visao
 FORA = {"_ler_ini", "_importar_ini", "preparar_dados", "carregar_config"}
 # mudadas de propósito pelas regras da zona segura (a árvore da base) e do suporte já ativo
 ALTERADAS = {"Configuracao", "Motor.ativo", "Motor.__init__", "Motor._tick", "Motor._quem_interrompe", "Motor.executar", "Motor._passo",
-             "Motor._rodar", "Motor.ver_gatilho", "fluxos_padrao", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
+             "Motor._rodar", "Motor.ver_gatilho", "Motor.area_busca", "Buscador.__init__", "Buscador.procurar", "Buscador._modelo", "Buscador.esquecer", "fluxos_padrao", "rotulo", "descrever_passo", "TIPOS_IMAGEM", "NOMES_MAPAS", "AUSENTE_MS"}
 CONSTANTES = {"AUSENTE_MS", "PARADO_MS", "PARADO_MAX_MS", "TIPOS_IMAGEM", "ESCALAS", "NOMES_MAPAS"}
 
 
@@ -646,6 +646,44 @@ def espera_do_radar():
     print("  ok  morreu durante a espera: a Morte recupera na hora")
 
 
+def resolucoes():
+    """O jogo em outra resolução: a interface muda de tamanho junto com a altura da janela."""
+    import shutil
+    import tempfile
+    pasta = tempfile.mkdtemp()
+    for n in ("executar.png", "confirmar.png", "suporte.png"):
+        shutil.copy(os.path.join(CODIGO, "img", n), pasta)
+    rng = np.random.default_rng(1)
+    for altura in (720, 768, 900, 1080, 1440):
+        f = altura / 1080
+        quadro = rng.integers(0, 60, (altura, round(altura * 16 / 9), 3), dtype=np.uint8)
+        pos = {}
+        for i, n in enumerate(("executar.png", "confirmar.png", "suporte.png")):
+            t = visao.ler_imagem(os.path.join(pasta, n))
+            t = cv2.resize(t, (round(t.shape[1] * f), round(t.shape[0] * f)), interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
+            x, y = 40 + i * round(300 * f), round(altura / 2)
+            quadro[y:y + t.shape[0], x:x + t.shape[1]] = t
+            pos[n] = (x + t.shape[1] // 2, y + t.shape[0] // 2)
+        b = visao.Buscador(pasta)
+        b.definir_altura(altura)
+        for n, (x, y) in pos.items():
+            r = b.procurar(quadro, n, 0, 0, 0.8, True)
+            assert r.achou and abs(r.x - x) <= 3 and abs(r.y - y) <= 3, (altura, n, r.pct, r.x, r.y, x, y)
+    print("  ok  720p, 768p, 900p, 1080p e 1440p: acha as imagens recortadas em 1080p")
+
+    # recorte feito nesta resolução (img\\720p) vale só nela; em 1080p continua a de referência
+    b = visao.Buscador(pasta)
+    b.definir_altura(720)
+    os.makedirs(b.pasta_resolucao(), exist_ok=True)
+    pequena = np.full((20, 40, 3), 200, np.uint8)
+    visao.salvar_png(pequena, os.path.join(b.pasta_resolucao(), "executar.png"))
+    assert b._modelo("executar.png").shape[:2] == (20, 40)
+    b.definir_altura(1080)
+    assert b._modelo("executar.png").shape[:2] != (20, 40)
+    shutil.rmtree(pasta, ignore_errors=True)
+    print("  ok  recorte em 720p fica em img\\720p e não muda as imagens do PC")
+
+
 if __name__ == "__main__":
     print(f"Código: {comparar_codigo()} regras idênticas ao original")
     print("Cenários:")
@@ -664,4 +702,6 @@ if __name__ == "__main__":
     zona_hostil()
     print("Radar:")
     espera_do_radar()
+    print("Resoluções:")
+    resolucoes()
     print("OK: regras conferidas")
