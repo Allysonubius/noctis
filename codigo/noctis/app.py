@@ -826,8 +826,7 @@ class App(Telas):
         else:
             self._previa(self.v_prev_p, self._imagem_do_passo(), "")
 
-    @staticmethod
-    def _previa(var, nome, vazio):
+    def _previa(self, var, nome, vazio):
         """Resumo da imagem em texto (a imagem abre com duplo clique)."""
         if not nome:
             var.set(vazio)

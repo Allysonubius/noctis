@@ -684,6 +684,36 @@ def resolucoes():
     print("  ok  recorte em 720p fica em img\\720p e não muda as imagens do PC")
 
 
+def janela():
+    """Abre a janela de verdade (sem mostrar), passa por todas as abas e fecha: pega erro que só aparece ao iniciar."""
+    import tempfile
+    from noctis import app
+    with open(os.path.join(CODIGO, "config.json"), encoding="utf-8") as f:
+        cfg = config._de_dict(json.load(f))
+    cfg.LigarAoAbrir = False
+    app.PASTA = tempfile.mkdtemp()                 # o log da janela vai para uma pasta temporária
+    raiz = app.nova_raiz()
+    raiz.withdraw()
+    erros = []
+    raiz.report_callback_exception = lambda *e: erros.append(e)
+    try:
+        j = app.App(raiz, cfg, "teste")
+        raiz.report_callback_exception = lambda *e: erros.append(e)
+        for aba in j.abas.tabs():
+            j.abas.select(aba)
+            raiz.update()
+        for i in range(len(cfg.Fluxos)):
+            j.atual = i
+            j._mostrar_fluxo()
+            raiz.update()
+        assert not erros, erros
+        j.sair()
+    except Exception:
+        raiz.destroy()
+        raise
+    print("  ok  a janela abre, mostra todas as abas e fluxos e fecha sem erro")
+
+
 if __name__ == "__main__":
     print(f"Código: {comparar_codigo()} regras idênticas ao original")
     print("Cenários:")
@@ -704,4 +734,6 @@ if __name__ == "__main__":
     espera_do_radar()
     print("Resoluções:")
     resolucoes()
+    print("Janela:")
+    janela()
     print("OK: regras conferidas")
