@@ -232,6 +232,7 @@ class Telas:
 
     def _aba_ajustes(self):
         p = self._pagina("Ajustes")
+        self.v_tecla_boss, self.v_tecla_farm = tk.StringVar(), tk.StringVar()
         self.v_janela, self.v_area, self.v_tecla_base = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.v_admin, self.v_escalas, self.v_ocultar = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
         self.v_ligar = tk.BooleanVar()
@@ -280,10 +281,16 @@ class Telas:
             ttk.Entry(f, textvariable=var, width=7).grid(row=1, column=i, sticky="ew", padx=(esq, 0))
             f.columnconfigure(i, weight=1, uniform="k")
 
+        f = ttk.Frame(p)
+        f.grid(row=7, column=0, sticky="ew", pady=(4, 0))
+        for i, (texto, var) in enumerate((("Build do boss", self.v_tecla_boss), ("Build de farmar", self.v_tecla_farm))):
+            ttk.Label(f, text=texto, style="Suave.TLabel").grid(row=0, column=2 * i, sticky="w", padx=(0 if i == 0 else 12, 6))
+            ttk.Entry(f, textvariable=var, width=7).grid(row=0, column=2 * i + 1, sticky="w")
+
         # regras fixas do motor (não dependem da configuração)
         ttk.Label(p, style="Suave.TLabel", justify="left", wraplength=LARGURA,
                   text="Regras fixas: trocar de mapa é sempre base e depois o próximo mapa. Um erro leva à troca "
                        "de mapa. Se o suporte sair sozinho, ele volta no mesmo mapa. Na base, gente no mapa é ignorada.").grid(
-            row=7, column=0, sticky="w", pady=(10, 0))
+            row=8, column=0, sticky="w", pady=(10, 0))
         ttk.Button(p, text="Abrir pasta de dados", command=lambda: os.startfile(PASTA)).grid(
-            row=8, column=0, sticky="w", pady=(8, 4))
+            row=9, column=0, sticky="w", pady=(8, 4))

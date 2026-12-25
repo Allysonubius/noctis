@@ -125,8 +125,14 @@ def simular(mod, cenario, segundos=60):
     nativo.pos_mouse = lambda: (0, 0)
     nativo.mover_mouse = lambda *a: None
 
+    build = {"letra": cenario.get("build", ""), "muda": []}
+
     def tecla(nome, ms=30):
         registrar("tecla " + nome)
+        if nome in ("7", "9") and "build" in cenario:
+            if not cenario.get("build_travada"):
+                build["muda"] = [(rel.t + 0.4, "boss" if nome == "7" else "farm")]
+            return True
         if cenario.get("teclas_perdidas", 0) > 0:   # o teleporte foi cortado: continua no mapa
             cenario["teclas_perdidas"] -= 1
             return True
@@ -149,6 +155,8 @@ def simular(mod, cenario, segundos=60):
     dados["RadarMs"] = cenario.get("radar", 0)
     if "espera_base" in cenario:
         dados["EsperaBase"] = cenario["espera_base"]
+    if "build" not in cenario:
+        dados["TeclaBoss"] = dados["TeclaFarm"] = ""     # os outros cenários não tratam da troca de build
     if cenario.get("incursao"):
         dados["Fluxos"].insert(0, dataclasses.asdict(config.fluxo_boss()))
     de_dict = getattr(mod, "_de_dict", config._de_dict)
@@ -207,6 +215,15 @@ def simular(mod, cenario, segundos=60):
                 m.ultima = nome
             return r
 
+        def letras(quadro, nomes):
+            agora()
+            if build["muda"] and rel.t >= build["muda"][0][0]:
+                build["letra"] = build["muda"].pop()[1]
+            some = tela & {"carregando"}
+            return [] if some or not build["letra"] else [(1, nomes[0] if build["letra"] == "boss" else nomes[1], 1.0)]
+
+        if "build" in cenario:
+            m.busca.letras, m.busca.existe = letras, lambda nome: True
         m.busca.procurar = procurar
         m.ativo = True
         while rel.t - 1000 < segundos:
@@ -684,6 +701,89 @@ def resolucoes():
     print("  ok  recorte em 720p fica em img\\720p e não muda as imagens do PC")
 
 
+def pagina_da_build():
+    """Horário de boss = build do 7 (letra A); resto do tempo = build do 9 (letra C)."""
+    base = {"base": "base.png", "boss": "boss.png", "incursao": True, "tela": {"hostil.png", "suporte_ativo.png"} | MENUS}
+    teclas = lambda r: [(i, x[6:]) for i, x in r if x in ("tecla 7", "tecla 9")]
+
+    t = teclas(simular(motor, {**base, "build": "farm"}, 120))
+    assert t == [], t
+    print("  ok  farmando com a build certa: não aperta nada")
+
+    t = teclas(simular(motor, {**base, "build": "boss"}, 120))
+    assert [k for _, k in t] == ["9"] and t[0][0] < 3, t
+    print("  ok  farmando com a build do boss: aperta 9 uma vez")
+
+    # entra no boss (ícone vermelho) aos 20 s: 7 uma vez; quando os 9 min acabam, 9 uma vez
+    r = simular(motor, {**base, "build": "farm", "agenda": {20: ({"boss.png", "base.png"}, {"hostil.png"})}}, 620)
+    t = teclas(r)
+    assert [k for _, k in t] == ["7", "9"] and t[0][0] - 20 < 2 and 555 < t[1][0] < 570, t
+    print(f"  ok  boss: 7 {t[0][0] - 20:.1f} s depois de chegar e 9 ao acabar o tempo ({t[1][0] - 20:.0f} s)")
+
+    # clicou na Incursão no mapa hostil: espera sair do mapa para não cortar o teleporte
+    r = simular(motor, {**base, "build": "farm", "carrega": 8, "agenda": {10: ({"incursao.png"}, ()), 25: ({"boss.png"}, {"hostil.png"})}}, 60)
+    t = teclas(r)
+    assert [k for _, k in t] == ["7"] and t[0][0] >= 25, (t, so_acoes(r))
+    print("  ok  indo para o boss: só troca quando o ícone vermelho aparece")
+
+    # saiu do boss para a base (o ícone sumiu, sem árvore dourada): 9 depois de 10 s, sem esperar os 9 min
+    r = simular(motor, {**base, "build": "farm", "agenda": {10: ({"boss.png", "base.png"}, {"hostil.png"}), 100: ((), {"boss.png"})}}, 160)
+    t = teclas(r)
+    assert [k for _, k in t] == ["7", "9"] and 108 <= t[1][0] <= 112, t
+    # o ícone pisca por 6 s no meio da luta: continua na build do boss
+    r = simular(motor, {**base, "build": "farm", "agenda": {10: ({"boss.png", "base.png"}, {"hostil.png"}), 50: ((), {"boss.png"}), 56: ({"boss.png"}, ())}}, 120)
+    assert [k for _, k in teclas(r)] == ["7"], teclas(r)
+    print("  ok  o ícone sumiu: volta para a 9 em 10 s; uma piscada de 6 s não troca")
+
+    # boss contando, mas voltou para o mapa hostil: está farmando
+    r = simular(motor, {**base, "build": "farm", "agenda": {10: ({"boss.png"}, {"hostil.png"}), 100: ({"hostil.png"}, {"boss.png"})}}, 160)
+    assert [k for _, k in teclas(r)] == ["7", "9"] and teclas(r)[1][0] >= 100, teclas(r)
+    print("  ok  saiu do boss antes do tempo: volta para a build de farmar")
+
+    # carregando ou com janela aberta (sem letra e sem menu): não aperta
+    r = simular(motor, {**base, "build": "boss", "tela": {"hostil.png", "suporte_ativo.png", "carregando"}}, 60)
+    assert teclas(r) == [], teclas(r)
+    # letra de outra página (B ou D) com o jogo na tela normal: aperta uma vez depois de 5 s
+    t = teclas(simular(motor, {**base, "build": ""}, 60))
+    assert [k for _, k in t] == ["9"] and t[0][0] >= 5, t
+    print("  ok  sem letra: carregando não aperta; em outra página aperta 9 uma vez")
+
+    # a tecla não funciona: 3 tentativas, avisa e espera 30 s
+    r = simular(motor, {**base, "build": "boss", "build_travada": True}, 60)
+    t = teclas(r)
+    assert 3 < len(t) <= 6 and t[2][0] < 7 and t[3][0] - t[2][0] >= 30 and any("3 vezes" in x for _, x in r), t
+    print("  ok  a letra não muda: tenta 3 vezes, avisa e espera 30 s")
+
+    # letras reais do jogo, em cima de um fundo do tamanho da tela
+    m = motor.Motor.__new__(motor.Motor)
+    m.cfg, m.busca = config.Configuracao(), visao.Buscador(os.path.join(CODIGO, "img"))
+    a, lista, na_base = (visao.ler_imagem(os.path.join(AQUI, f"build_{n}.png")) for n in ("a", "lista_a", "lista_base"))
+    letra_c = visao.ler_imagem(os.path.join(CODIGO, "img", "build_farm.png"))
+
+    def ler(coluna, altura=1080):
+        q = np.full((1080, 1920, 3), 60, np.uint8)
+        q[700:910, 1615:1675] = coluna
+        if altura != 1080:
+            q = cv2.resize(q, None, fx=altura / 1080, fy=altura / 1080, interpolation=cv2.INTER_AREA if altura < 1080 else cv2.INTER_CUBIC)
+        m.busca.definir_altura(altura)
+        return m.build_na_tela(q)
+
+    def com_atual(coluna, novo):                   # troca só o quadrinho de baixo (a build atual)
+        c = coluna.copy()
+        c[166:206, 5:55] = 45
+        h, w = novo.shape[:2]
+        c[186 - h // 2:186 - h // 2 + h, 30 - w // 2:30 - w // 2 + w] = novo
+        return c
+
+    casos = {"A": (a, "boss"), "C": (com_atual(a, letra_c), "farm"), "lista com A": (lista, "boss"), "lista com A na base": (na_base, "boss"),
+             "lista com C": (com_atual(lista, letra_c), "farm"), "lista com B": (com_atual(lista, lista[72:104, 14:46]), "outra"),
+             "sem letra": (np.full_like(a, 60), "")}
+    for altura in (720, 900, 1080, 1440):
+        for nome, (coluna, esperado) in casos.items():
+            assert ler(coluna, altura) == esperado, (altura, nome, ler(coluna, altura), esperado)
+    print("  ok  lê a letra certa (A, C, lista aberta e outra página) de 720p a 1440p")
+
+
 def janela():
     """Abre a janela de verdade (sem mostrar), passa por todas as abas e fecha: pega erro que só aparece ao iniciar."""
     import tempfile
@@ -734,6 +834,8 @@ if __name__ == "__main__":
     espera_do_radar()
     print("Resoluções:")
     resolucoes()
+    print("Página da build:")
+    pagina_da_build()
     print("Janela:")
     janela()
     print("OK: regras conferidas")

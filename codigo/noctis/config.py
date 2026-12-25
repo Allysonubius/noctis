@@ -69,6 +69,10 @@ class Configuracao:
     ImagemBase: str = "base.png"  # árvore verde: base, zona segura; vazio = não confere
     ImagemHostil: str = "hostil.png"  # mesma árvore, dourada: mapa hostil
     ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
+    TeclaBoss: str = "7"         # página da build de dano, para o horário de boss (vazio = não troca)
+    TeclaFarm: str = "9"         # página da build de farmar, no resto do tempo (vazio = não troca)
+    ImagemBuildBoss: str = "build_boss.png"   # letra que aparece com a build do boss ativa (A)
+    ImagemBuildFarm: str = "build_farm.png"   # letra que aparece com a build de farmar ativa (C)
     RadarMs: int = 5000          # ao chegar no mapa, espera o radar atualizar antes de poder fugir (0 = desligado)
     BossSegundos: int = 540      # no boss, nenhum outro fluxo roda por esse tempo, fora a Morte (0 = desligado)
     Versao: int = 0              # versão dos dados (ver atualizar_config)

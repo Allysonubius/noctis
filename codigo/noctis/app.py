@@ -31,6 +31,8 @@ PARA_QUE = {
     "boss": "ícone VERMELHO (Incursionando): já está no boss. Fica até acabar o tempo definido em Ajustes",
     "incursao": "ícone BRANCO (Incursão): fora do boss. Clica para ir",
     "ir_boss": "ícone BRANCO do boss, sem o texto: fora do boss. Clica para ir",
+    "build_boss": "letra da build do boss (A): se não for ela no horário de boss, aperta a tecla da build do boss",
+    "build_farm": "letra da build de farmar (C): se não for ela fora do boss, aperta a tecla da build de farmar",
     "menu": "botão ≡ do menu: recorte o ícone INTEIRO, não só uma barrinha",
     "suporte": "opção \"Modo de Suporte\" dentro do menu",
     "cinco": "botão 5 dentro do Modo de Suporte",
@@ -570,6 +572,10 @@ class App(Telas):
             out.append(("Zonas", "hostil", self.cfg.ImagemHostil, "zona", -1, 0))
         if self.cfg.ImagemBoss:
             out.append(("Horário de boss", "já está no boss: fica", self.cfg.ImagemBoss, "boss", -1, 0))
+        for j, (texto, img) in enumerate(((f"boss (tecla {self.cfg.TeclaBoss})", self.cfg.ImagemBuildBoss),
+                                          (f"farmar (tecla {self.cfg.TeclaFarm})", self.cfg.ImagemBuildFarm))):
+            if img:
+                out.append(("Página da build", texto, img, "build", -1, 0))
         return out
 
     def _atualizar_imagens(self):
@@ -717,6 +723,10 @@ class App(Telas):
                 zona = self.motor.zona_agora(h) if r[3] == "zona" else None
                 msg = (f"● está na tela agora ({res.pct})" if res.achou else
                        f"○ não está na tela agora (maior semelhança {res.pct}; mínimo {self.cfg.Precisao}%)")
+                if r[3] == "build":          # a letra é lida pelo traço, em um canto fixo da tela
+                    msg = {"boss": "● build do BOSS ativa agora", "farm": "● build de FARMAR ativa agora",
+                           "outra": "○ outra página de build ativa agora"}.get(
+                        self.motor.build_agora(h), "○ nenhuma das duas letras na tela agora")
                 if zona is not None:         # as duas árvores se parecem: o que vale é a cor
                     msg = f"Pela cor da árvore, agora está em zona {zona.upper()}" if zona else "○ nenhuma árvore na tela agora"
             self.na_tela(lambda: (self._detalhe_imagem(msg), self.log(f"Teste {arq}: {msg}")))
@@ -870,6 +880,8 @@ class App(Telas):
         for k, v in self.v_hk.items():
             v.set(getattr(c, k))
         self.v_tecla_base.set(c.TeclaBase)
+        self.v_tecla_boss.set(c.TeclaBoss)
+        self.v_tecla_farm.set(c.TeclaFarm)
 
     def salvar(self):
         self._coletar_fluxo()
@@ -891,6 +903,10 @@ class App(Telas):
             setattr(c, k, v.get().strip())
         if N.codigo_tecla(self.v_tecla_base.get()):
             c.TeclaBase = self.v_tecla_base.get().strip()
+        for k, v in (("TeclaBoss", self.v_tecla_boss), ("TeclaFarm", self.v_tecla_farm)):
+            t = v.get().strip()
+            if not t or N.codigo_tecla(t):          # vazio = não troca de build
+                setattr(c, k, t)
         self.v_janela.set(c.Janela)
         self._carregar_ajustes()
         with self.motor.trava:

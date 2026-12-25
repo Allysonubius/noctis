@@ -62,6 +62,10 @@ Regras fixas, que valem com qualquer configuração:
 9. Ao ativar o suporte, espera chegar no mapa (árvore dourada) e mais 5 s para o radar atualizar antes de poder fugir
    (Ajustes). Se não reconhecer a árvore, volta a vigiar em até 20 s.
 10. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.
+11. Página da build: quando entra no boss e o ícone **vermelho** (temporizador) aparece, aperta **7** (build de dano, letra A,
+   `build_boss.png`). Quando sai, ou o tempo acaba, aperta **9** (build de farmar, do suporte, letra C, `build_farm.png`).
+   Só aperta se a letra na tela não for a certa e confere depois; se não mudar em 3 tentativas, avisa e espera 30 s.
+   O ícone precisa sumir por 10 s para contar como saída. As teclas ficam em Ajustes; vazias, ele não troca de build.
 
 ## Passos
 

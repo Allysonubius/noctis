@@ -30,6 +30,11 @@ BOSS_SUMIU_MS = 60_000   # só conta como um novo boss se o ícone ficou fora da
 BOSS_VIAGEM_MS = 30_000  # depois de clicar na Incursão, tempo de viagem em que a árvore do mapa ainda pode aparecer
 BOSS_CLIQUE_MS = 6_000   # o botão da Incursão continua na tela enquanto o teleporte carrega: só clica de novo depois disso
 BOSS_VERMELHO = 0.36     # parte de vermelho nos pontos claros do ícone: branco (Incursão) 0,345; vermelho (Incursionando) 0,376 ou mais
+BUILD_OLHAR_MS = 500        # confere a letra da build 2x por segundo
+BUILD_MS = 1_500            # depois de apertar a tecla da build, tempo para a letra mudar antes de tentar de novo
+BUILD_PAUSA_MS = 30_000     # apertou 3 vezes e a letra não mudou: só tenta de novo depois disso
+BUILD_SAIU_MS = 10_000      # o ícone vermelho sumiu por isso: saiu do boss (uma piscada no meio da luta não troca a build)
+BUILD_SEM_LETRA_MS = 5_000  # letra não reconhecida (outra página) com o menu do jogo na tela: aperta mesmo assim
 TOM_MAX = 0.12           # diferença máxima de cor para reconhecer a árvore da zona
 
 RADAR_MAX_MS = 15_000    # sem ver a árvore dourada, é o máximo além de RadarMs que a fuga fica suspensa
@@ -71,8 +76,10 @@ class Motor:
         self._radar_inicio = 0      # ativou o suporte e espera o radar do mapa atualizar (0 = não espera)
         self._radar_desde = 0       # desde quando está no mapa (árvore dourada na tela sem interrupção)
         self._boss_ate = 0          # está no boss: até este instante, só a Morte e a ida ao boss rodam
+        self._boss_icone = 0        # última vez que viu o ícone VERMELHO (o temporizador): está dentro do boss
         self._boss_visto = 0        # última vez que o ícone do boss estava na tela
         self._boss_olhada = 0
+        self._zerar_build()
         self._so_inativo = False    # reativação: para assim que vir que o suporte já está ativo
         self._teleportou = False    # o último passo "base" apertou a tecla da base
         self._falhou = False
@@ -115,6 +122,7 @@ class Motor:
         self._ativo = v
         self._abortar = not v
         self._radar_inicio = 0
+        self._zerar_build()
         with self.trava:
             for f in self.cfg.Fluxos:
                 f.ultima = f.desde = f.olhada = 0
@@ -244,6 +252,7 @@ class Motor:
         agora = agora_ms()
         self._olhar_boss(quadro, x, y, agora)
         radar = self._radar_atualizando(self.zona(quadro, x, y), agora) if self._radar_inicio else False
+        self._ajustar_build(quadro, x, y, agora)
         escolhido = None
         for idx, f in enumerate(fluxos):
             if not f.Habilitado:
@@ -673,8 +682,80 @@ class Motor:
             if r.achou and self._icone_vermelho(quadro, x, y, img, r):
                 if not self._boss_visto or agora - self._boss_visto >= BOSS_SUMIU_MS:
                     self._comecar_boss(agora)
-                self._boss_visto = agora
+                self._boss_visto = self._boss_icone = agora
         return agora < self._boss_ate
+
+    # ------------------------------------------------ página da build (7 = boss, 9 = farmar)
+    def _zerar_build(self):
+        self._build_quer = ""       # build que deveria estar ativa: "boss" ou "farm"
+        self._build_olhada = self._build_apertou = self._build_sem_letra = self._build_tentativas = 0
+        self._build_ok = False      # a letra na tela já confirmou a troca
+
+    def build_na_tela(self, quadro):
+        """"boss", "farm", "outra" (outra página) ou "" (nenhuma letra na tela).
+        Com a lista de páginas aberta aparecem todas as letras, na ordem D C B A, e a atual fica embaixo do A da lista."""
+        c = self.cfg
+        achadas = [n for _, n, _ in self.busca.letras(quadro, [c.ImagemBuildBoss, c.ImagemBuildFarm])]
+        if not achadas:
+            return ""
+        if c.ImagemBuildFarm in achadas and c.ImagemBuildBoss in achadas[achadas.index(c.ImagemBuildFarm):]:
+            achadas = achadas[achadas.index(c.ImagemBuildBoss, achadas.index(c.ImagemBuildFarm)) + 1:]
+            if not achadas:
+                return "outra"
+        return "boss" if achadas[-1] == c.ImagemBuildBoss else "farm"
+
+    def build_agora(self, hwnd):
+        x, y, w, h = self.area_busca(hwnd)
+        return self.build_na_tela(N.capturar(x, y, w, h)) if w > 0 and h > 0 else ""
+
+    def _ajustar_build(self, quadro, x, y, agora):
+        """REGRA: dentro do boss (ícone vermelho com o temporizador na tela) usa a build de dano (7); saiu, volta para a
+        de farmar (9), que é a do suporte.
+        Só aperta se a letra na tela não for a certa, e confere a letra depois de apertar."""
+        c = self.cfg
+        if not (c.TeclaBoss and c.TeclaFarm and self.busca.existe(c.ImagemBuildBoss) and self.busca.existe(c.ImagemBuildFarm)):
+            return
+        dentro = (self.em_boss() and self._boss_icone and agora - self._boss_icone < BUILD_SAIU_MS
+                  and not self._longe_do_boss(self.zona(quadro, x, y), agora))
+        quer = "boss" if dentro else "farm"
+        if quer != self._build_quer:
+            self._zerar_build()
+            self._build_quer = quer
+        elif agora - self._build_olhada < BUILD_OLHAR_MS:
+            return
+        self._build_olhada = agora
+        tecla, para = (c.TeclaBoss, "boss") if quer == "boss" else (c.TeclaFarm, "farmar")
+        atual = self.build_na_tela(quadro)
+        if atual == quer:
+            if not self._build_ok:
+                self.log(f"build de {para} ativa")
+            self._build_ok, self._build_tentativas, self._build_sem_letra = True, 0, 0
+            return
+        if atual:
+            self._build_sem_letra = 0
+        else:
+            # sem letra: carregando, janela aberta ou outra página. Só aperta se o jogo estiver na tela normal, e uma vez
+            menu = self._build_ok or self._build_tentativas or not self._menu_na_tela(quadro, x, y)
+            self._build_sem_letra = 0 if menu else self._build_sem_letra or agora
+            if not self._build_sem_letra or agora - self._build_sem_letra < BUILD_SEM_LETRA_MS:
+                return
+        if self._build_apertou and agora - self._build_apertou < (BUILD_MS if self._build_tentativas % 3 else BUILD_PAUSA_MS):
+            return
+        if not N.tecla(tecla, c.DuracaoTecla):
+            if not self._build_tentativas:
+                self.log(f"✖ tecla da build desconhecida: {tecla}")
+            self._build_tentativas, self._build_apertou = 3, agora
+            return
+        self._build_ok, self._build_apertou = False, agora
+        self._build_tentativas += 1
+        if self._build_tentativas == 1:
+            self.log(f"apertou {tecla}: build de {para}" + ("" if atual else " (não reconheceu a letra atual)"))
+        elif self._build_tentativas == 3:
+            self.log(f"⚠ apertou {tecla} 3 vezes e a letra da build de {para} não apareceu: tenta de novo em {BUILD_PAUSA_MS // 1000} s")
+
+    def _menu_na_tela(self, quadro, x, y):
+        """O botão de menu aparece: o jogo está na tela normal (não carregando nem com uma janela por cima)."""
+        return self.busca.existe("menu.png") and self.busca.procurar(quadro, "menu.png", x, y, self.limiar, self.cfg.Escalas).achou
 
     # ------------------------------------------------ base (zona segura)
     def confere_base(self):

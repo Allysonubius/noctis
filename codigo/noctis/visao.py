@@ -19,6 +19,7 @@ class Resultado:
 
 
 ESCALAS = (1.0, 0.9, 1.1, 0.8, 1.2, 0.75, 1.25)
+LETRA_MIN = 0.6            # traço da letra da build: a certa dá 0,99; na lista aberta 0,75 a 0,84; o resto da tela até 0,25
 ALTURA_REF = 1080          # as imagens foram recortadas com o jogo nesta altura; a interface do jogo cresce com a altura
 PERTO = (0.95, 1.05, 0.9, 1.1, 0.85, 1.15)   # em volta da escala esperada pela resolução
 
@@ -207,6 +208,60 @@ class Buscador:
                 melhor.achou = True
                 return melhor
         return melhor
+
+    # ------------------------------------------------ letra da build (canto inferior direito)
+    @staticmethod
+    def _traco(img):
+        """Só o traço claro da letra (0 a 1): o fundo dela é transparente e muda com o chão do mapa."""
+        return np.clip((img.min(axis=2).astype(np.float32) - 95) / 60, 0, 1)
+
+    def _modelo_letra(self, nome):
+        """O traço da letra recortado, sem a moldura do quadrinho. None se não há letra na imagem."""
+        img = self._modelo(nome)
+        if img is None:
+            return None
+        t = self._traco(img)
+        _, rot, inf, _ = cv2.connectedComponentsWithStats((t > 0.5).astype(np.uint8))
+        alt, larg = t.shape
+        letras = [k for k in range(1, len(inf)) if inf[k, 2] > 5 and inf[k, 3] > 8 and inf[k, 2] < larg * 0.9
+                  and 3 < inf[k, 0] + inf[k, 2] / 2 < larg - 3]
+        if not letras:
+            return None
+        k = max(letras, key=lambda j: inf[j, 4])
+        x, y, w, h = inf[k, :4]
+        return cv2.copyMakeBorder(t[y:y + h, x:x + w] * (rot[y:y + h, x:x + w] == k), 3, 3, 3, 3, cv2.BORDER_CONSTANT)
+
+    def letras(self, quadro, nomes):
+        """Letras de build na tela, de cima para baixo: [(y, nome, semelhança)]. Só olha o canto inferior direito."""
+        if quadro is None or quadro.size == 0:
+            return []
+        alt, larg = quadro.shape[:2]
+        area = self._traco(quadro[int(alt * 0.62):int(alt * 0.95), int(larg * 0.68):int(larg * 0.93)])
+        melhor = []
+        for s in _unicas((self.escala_esperada(), 1.0, self.escala_esperada() * 0.95, self.escala_esperada() * 1.05)):
+            achadas = []
+            for nome in nomes:
+                m = self._modelo_letra(nome)
+                if m is None:
+                    continue
+                if s != 1.0:
+                    m = cv2.resize(m, (max(5, round(m.shape[1] * s)), max(5, round(m.shape[0] * s))),
+                                   interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
+                h, w = m.shape
+                if h > area.shape[0] or w > area.shape[1]:
+                    continue
+                r = 1 - cv2.matchTemplate(area, m, cv2.TM_SQDIFF) / float((m * m).sum())
+                for _ in range(3):
+                    _, v, _, (x, y) = cv2.minMaxLoc(r)
+                    if v < LETRA_MIN:
+                        break
+                    achadas.append((y + h // 2, nome, float(v)))
+                    r[max(0, y - h // 2):y + h // 2, max(0, x - w // 2):x + w // 2] = 0
+            if achadas and max(a[2] for a in achadas) > max((a[2] for a in melhor), default=0):
+                melhor = achadas
+            if melhor and max(a[2] for a in melhor) > 0.9:
+                break
+        return sorted(melhor)
 
     def _cinza(self, quadro):
         """Converte o quadro para cinza uma vez só por leitura (vários fluxos usam o mesmo quadro)."""
