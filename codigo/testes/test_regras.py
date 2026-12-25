@@ -564,6 +564,33 @@ def cores_do_boss():
     print("  ok  branco = ir para o boss, vermelho = já está nele, sem confundir")
 
 
+def menu_de_horarios():
+    """A caveira com calendário (menu de horários) não é o ícone do boss, e não esconde o verdadeiro."""
+    class Parado(motor.Motor):
+        def _laco(self): pass
+
+    menu, branco = visao.ler_imagem(os.path.join(AQUI, "menu_boss_tela.png")), visao.ler_imagem(os.path.join(CODIGO, "img", "ir_boss.png"))
+
+    def ver(com_icone, ignora):
+        m = Parado(config.Configuracao(Fluxos=[config.fluxo_boss()], ImagemMenuBoss="menu_boss.png" if ignora else "", Precisao=75))
+        m.busca = visao.Buscador(os.path.join(CODIGO, "img"))
+        m.busca.definir_altura(1049)
+        m.busca.ignorar = m._parecidas()
+        q = np.full((1049, 1920, 3), (35, 30, 30), np.uint8)
+        q[132:178, 12:62] = menu
+        if com_icone:
+            q[80:80 + branco.shape[0], 260:260 + branco.shape[1]] = branco
+        return m.ver_gatilho(q, m.cfg.Fluxos[0], 0, 0), m.busca
+
+    r, _ = ver(False, ignora=False)
+    assert r.achou and abs(r.x - 37) < 12 and abs(r.y - 152) < 12, (r.achou, r.pct, r.x, r.y)       # o erro de 25/12
+    r, b = ver(False, ignora=True)
+    assert not r.achou and b._global is None and not b._escala, (r.pct, r.x, r.y, b._global, b._escala)
+    r, _ = ver(True, ignora=True)
+    assert r.achou and abs(r.x - 278) < 6 and abs(r.y - 90) < 6, (r.achou, r.pct, r.x, r.y)
+    print("  ok  menu de horários do boss (caveira com calendário): ignora, e ainda acha o ícone verdadeiro")
+
+
 # ------------------------------------------------------------------ zona hostil
 
 def cores_das_arvores():
@@ -826,6 +853,7 @@ if __name__ == "__main__":
     horario_de_boss()
     print("Incursão:")
     cores_do_boss()
+    menu_de_horarios()
     incursao()
     print("Zona hostil:")
     cores_das_arvores()

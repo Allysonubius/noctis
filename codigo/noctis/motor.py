@@ -190,6 +190,7 @@ class Motor:
         """(x, y, w, h) de tela: área geral de Ajustes, limitada ao jogo."""
         cx, cy, cw, ch = N.area_cliente(hwnd)
         self.busca.definir_altura(ch)          # REGRA: a escala das imagens acompanha a resolução do jogo
+        self.busca.ignorar = self._parecidas()
         p = [x.strip() for x in (self.cfg.Area or "").split(",")]
         if len(p) == 4 and all(x.lstrip("-").isdigit() for x in p):
             x, y, w, h = (int(v) for v in p)
@@ -607,6 +608,16 @@ class Motor:
         with self.trava:
             fluxos = list(self.cfg.Fluxos)
         return next((f for f in fluxos if self._eh_ida_ao_boss(f)), None)
+
+    def _parecidas(self):
+        """REGRA: a caveira com calendário é só o menu de horários do boss: não vale como ícone do boss."""
+        c = self.cfg
+        if not c.ImagemMenuBoss:
+            return {}
+        with self.trava:
+            nomes = [c.ImagemBoss] + [n for f in c.Fluxos for t, v, _ in map(ler_passo, f.Passos) if t == "boss"
+                                      for n in [v, *f.Gatilho.split(",")]]
+        return {n.strip().lower(): c.ImagemMenuBoss for n in nomes if n.strip()}
 
     def _icone_vermelho(self, quadro, x, y, nome, r):
         """Os dois ícones do boss se confundem na busca (até 88%): quem decide é a cor dos pontos claros."""

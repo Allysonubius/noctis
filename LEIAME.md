@@ -59,6 +59,7 @@ Regras fixas, que valem com qualquer configuração:
 8. Ir ao boss (fluxo Boss): o ícone **branco**, "Incursão" (`incursao.png` ou `ir_boss.png`), diz que está fora do boss.
    Clica para ir, até 3 vezes se não pegar, e tenta de novo depois de 30 s se o ícone branco continuar ou voltar.
    Branco e vermelho têm o mesmo desenho: quem decide é a cor.
+   A caveira com **calendário** (`menu_boss.png`) é só o menu de horários: fica sempre na tela e é ignorada.
 9. Ao ativar o suporte, espera chegar no mapa (árvore dourada) e mais 5 s para o radar atualizar antes de poder fugir
    (Ajustes). Se não reconhecer a árvore, volta a vigiar em até 20 s.
 10. O clique só sai com a imagem parada por 0,12 s, para não errar enquanto o menu desliza.

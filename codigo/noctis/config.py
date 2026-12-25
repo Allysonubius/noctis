@@ -69,6 +69,7 @@ class Configuracao:
     ImagemBase: str = "base.png"  # árvore verde: base, zona segura; vazio = não confere
     ImagemHostil: str = "hostil.png"  # mesma árvore, dourada: mapa hostil
     ImagemBoss: str = "boss.png"  # ícone do horário de boss; vazio = não confere
+    ImagemMenuBoss: str = "menu_boss.png"   # menu de horários do boss (caveira com calendário): sempre na tela, é ignorado
     TeclaBoss: str = "7"         # página da build de dano, para o horário de boss (vazio = não troca)
     TeclaFarm: str = "9"         # página da build de farmar, no resto do tempo (vazio = não troca)
     ImagemBuildBoss: str = "build_boss.png"   # letra que aparece com a build do boss ativa (A)

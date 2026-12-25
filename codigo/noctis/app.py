@@ -29,6 +29,7 @@ PARA_QUE = {
     "base": "árvore VERDE: base, zona segura. Ignora gente no mapa e não aperta a tecla da base de novo",
     "hostil": "árvore DOURADA: mapa hostil. Pode fugir mesmo com o tempo do boss contando, porque não está onde ele nasce",
     "boss": "ícone VERMELHO (Incursionando): já está no boss. Fica até acabar o tempo definido em Ajustes",
+    "menu_boss": "caveira com CALENDÁRIO: é só o menu de horários do boss. Fica sempre na tela e é ignorada",
     "incursao": "ícone BRANCO (Incursão): fora do boss. Clica para ir",
     "ir_boss": "ícone BRANCO do boss, sem o texto: fora do boss. Clica para ir",
     "build_boss": "letra da build do boss (A): se não for ela no horário de boss, aperta a tecla da build do boss",
@@ -572,6 +573,8 @@ class App(Telas):
             out.append(("Zonas", "hostil", self.cfg.ImagemHostil, "zona", -1, 0))
         if self.cfg.ImagemBoss:
             out.append(("Horário de boss", "já está no boss: fica", self.cfg.ImagemBoss, "boss", -1, 0))
+        if self.cfg.ImagemMenuBoss:
+            out.append(("Horário de boss", "menu de horários: ignora", self.cfg.ImagemMenuBoss, "boss", -1, 1))
         for j, (texto, img) in enumerate(((f"boss (tecla {self.cfg.TeclaBoss})", self.cfg.ImagemBuildBoss),
                                           (f"farmar (tecla {self.cfg.TeclaFarm})", self.cfg.ImagemBuildFarm))):
             if img:

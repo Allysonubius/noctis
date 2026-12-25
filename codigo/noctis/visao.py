@@ -19,6 +19,7 @@ class Resultado:
 
 
 ESCALAS = (1.0, 0.9, 1.1, 0.8, 1.2, 0.75, 1.25)
+IGNORAR_MIN = 0.7          # semelhança para reconhecer a imagem a ignorar (na tela real dá 0,95 ou mais)
 LETRA_MIN = 0.6            # traço da letra da build: a certa dá 0,99; na lista aberta 0,75 a 0,84; o resto da tela até 0,25
 ALTURA_REF = 1080          # as imagens foram recortadas com o jogo nesta altura; a interface do jogo cresce com a altura
 PERTO = (0.95, 1.05, 0.9, 1.1, 0.85, 1.15)   # em volta da escala esperada pela resolução
@@ -73,6 +74,7 @@ class Buscador:
         self._cache = {}
         self._escala = {}
         self._global = None       # escala da interface aprendida com qualquer imagem encontrada
+        self.ignorar = {}         # {imagem: outra parecida que não vale}: o que cair em cima dela é descartado
         self.altura_jogo = 0      # altura da área do jogo; muda a escala esperada (outra resolução)
         self._ult_cinza = None
         self._trava = threading.Lock()
@@ -149,7 +151,32 @@ class Buscador:
         return self.altura_jogo / ALTURA_REF if self.altura_jogo else 1.0
 
     def procurar(self, quadro, nome, ox, oy, limiar, varias_escalas):
-        """quadro: BGR da área de busca; (ox, oy): posição dele na tela."""
+        """quadro: BGR da área de busca; (ox, oy): posição dele na tela. Descarta o que cair em cima da imagem a ignorar."""
+        k = (nome or "").lower()
+        antes = self._escala.get(k), self._global
+        r = self._procurar(quadro, nome, ox, oy, limiar, varias_escalas)
+        parecida = self.ignorar.get(k)
+        if not r.achou or not parecida or not self.existe(parecida):
+            return r
+        i = self._procurar(quadro, parecida, ox, oy, min(limiar, IGNORAR_MIN), varias_escalas, aprender=False)
+        if not i.achou:
+            return r
+        alt, larg = (max(1, round(v * i.escala)) for v in self._modelo(parecida).shape[:2])
+        if abs(r.x - i.x) > larg or abs(r.y - i.y) > alt:
+            return r
+        # era a parecida: esquece a escala aprendida com ela e procura no resto da tela
+        with self._trava:
+            self._global = antes[1]
+            if antes[0] is None:
+                self._escala.pop(k, None)
+            else:
+                self._escala[k] = antes[0]
+        quadro = quadro.copy()
+        cx, cy = i.x - ox, i.y - oy
+        quadro[max(0, cy - alt // 2 - 3):cy + alt // 2 + 4, max(0, cx - larg // 2 - 3):cx + larg // 2 + 4] = 0
+        return self._procurar(quadro, nome, ox, oy, limiar, varias_escalas)
+
+    def _procurar(self, quadro, nome, ox, oy, limiar, varias_escalas, aprender=True):
         if not nome or quadro is None or quadro.size == 0:
             return Resultado()
         if nome.startswith("#"):
@@ -201,10 +228,11 @@ class Buscador:
             if mx > melhor.score:
                 melhor = Resultado(False, ox + lx + w // 2, oy + ly + h // 2, float(mx), s)
             if mx >= limiar:
-                with self._trava:
-                    self._escala[k] = s
-                    if min(tpl.shape[:2]) >= 16 and not nativo:
-                        self._global = s
+                if aprender:
+                    with self._trava:
+                        self._escala[k] = s
+                        if min(tpl.shape[:2]) >= 16 and not nativo:
+                            self._global = s
                 melhor.achou = True
                 return melhor
         return melhor
