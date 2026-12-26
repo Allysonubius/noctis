@@ -52,7 +52,7 @@ Regras fixas, que valem com qualquer configuração:
      Se a árvore dourada continuar na tela (teleporte cortado por ataque ou CC), aperta de novo a cada 4 s e insiste
      por até 2 min, sem abrir o menu dentro do mapa hostil. Na fuga, a bandeira só confirma que há alguém no radar: não clica nela, aperta 1 na hora.
      Morrer no caminho é percebido pelo caixão, e a Morte assume na hora.
-7. No boss: o ícone **vermelho**, "Incursionando" (`boss.png`), diz que já está nele. Por 9 min (Ajustes) nenhum outro fluxo
+7. No boss: o ícone **vermelho**, "Incursionando" (`boss.png`), diz que já está nele. Por 10 min (Ajustes) nenhum outro fluxo
    roda: não foge, não reativa o suporte, não troca de mapa e não vai à base por erro. Só a Morte continua. O tempo conta
    da chegada ou do clique em ir, não recomeça se morrer e voltar, e depois os outros fluxos seguem.
    Exceção: com a árvore **dourada** na tela, ele não está onde o boss nasce, então pode fugir.

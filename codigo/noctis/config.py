@@ -75,7 +75,7 @@ class Configuracao:
     ImagemBuildBoss: str = "build_boss.png"   # letra que aparece com a build do boss ativa (A)
     ImagemBuildFarm: str = "build_farm.png"   # letra que aparece com a build de farmar ativa (C)
     RadarMs: int = 5000          # ao chegar no mapa, espera o radar atualizar antes de poder fugir (0 = desligado)
-    BossSegundos: int = 540      # no boss, nenhum outro fluxo roda por esse tempo, fora a Morte (0 = desligado)
+    BossSegundos: int = 600      # no boss, nenhum outro fluxo roda por esse tempo, fora a Morte (0 = desligado)
     Versao: int = 0              # versão dos dados (ver atualizar_config)
     Fluxos: list = field(default_factory=list)
 
@@ -136,7 +136,7 @@ def preparar_dados():
     _copiar_faltantes(PADRAO)
 
 
-VERSAO_DADOS = 7
+VERSAO_DADOS = 8
 
 
 def atualizar_config(c):
@@ -172,6 +172,8 @@ def atualizar_config(c):
                 continue
             f.Passos = [s for s in f.Passos if not (s.split("|")[0].strip().lower() in ("clicar", "clicaropc")
                                                      and len(s.split("|")) > 1 and s.split("|")[1].strip().lower() in gatilho)]
+    if c.Versao < 8 and c.BossSegundos == 540:
+        c.BossSegundos = 600             # passou para 10 min; um valor escolhido por você é mantido
     c.Versao = VERSAO_DADOS
     return True
 
